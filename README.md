@@ -1,129 +1,128 @@
-AlmaRent
+# AlmaRent
 
-Платформа для поиска и размещения жилья в аренду в Алматы. Сервис помогает арендаторам быстро найти подходящий вариант жилья по фильтрам, а арендодателям — разместить объявление и пообщаться с потенциальными жильцами напрямую через встроенный чат.
+Платформа аренды жилья в Алматы. Арендаторы ищут квартиры по фильтрам и на карте,
+арендодатели публикуют объявления с фото, все общаются во встроенном чате.
 
-Стек технологий
+## Возможности
 
-Frontend: React 18, TypeScript, React Router
-Backend: Go, Gin
-База данных: PostgreSQL, Redis
-Аутентификация: JWT (access token)
-Хранение файлов: локальная файловая система (папка uploads)
+- 🔐 Регистрация и вход (роли: арендатор / арендодатель), JWT-авторизация, rate limit на логин
+- 🏠 Объявления: создание, редактирование, архивирование, мягкое удаление
+- 🗺 Геокодирование адреса + точка на карте (OpenStreetMap / Leaflet)
+- 🔍 Фильтры: район, цена, комнаты, сортировка
+- ❤️ Избранное
+- 💬 Чаты между арендатором и арендодателем (с проверкой участника, пагинация)
+- 📸 Загрузка фото через Cloudinary
+- 📱 Адаптивный дизайн (бургер-меню, bottom-sheet фильтры на мобильном)
+- ⚡ Состояния интерфейса: скелетоны загрузки, пустые состояния, страница 404, inline-валидация форм
 
-Функционал
+## Технологии
 
+| Слой | Стек |
+|------|------|
+| Frontend | React 18, TypeScript, Vite, React Router, Leaflet |
+| Backend | Go, Gin, sqlx |
+| БД | PostgreSQL |
+| Кэш | Redis (опционально, подключается позже) |
+| Фото | Cloudinary |
+| Карта | OpenStreetMap (Nominatim для геокодинга) |
 
-Регистрация и авторизация с разделением ролей (арендатор / арендодатель)
-Личный кабинет с профилем пользователя
-Создание, редактирование и удаление объявлений
-Загрузка фотографий к объявлениям (до 10 штук)
-Поиск с фильтрацией по району, цене, количеству комнат и удобствам
-Сортировка объявлений по цене и дате публикации
-Избранное
-Чат между арендатором и арендодателем
-
-
-Структура проекта
-
-almarent/
+## Структура проекта
+almarent-/
 ├── backend/
 │   └── cmd/
-│       ├── internal/
-│       │   ├── config/        конфигурация приложения
-│       │   ├── db/            подключение к PostgreSQL
-│       │   ├── redis/         подключение к Redis
-│       │   ├── models/        модели данных
-│       │   ├── repository/    слой работы с БД
-│       │   ├── handlers/      HTTP-хендлеры
-│       │   ├── middleware/    JWT-аутентификация
-│       │   └── router/        маршрутизация
-│       ├── migrations/        SQL-миграции
-│       ├── uploads/           загруженные фотографии
-│       └── main.go
-│
-└── frontend/
-    └── almarent/
-        └── src/
-            ├── api/            запросы к backend API
-            ├── components/     переиспользуемые компоненты
-            ├── context/        React Context (авторизация)
-            ├── pages/          страницы приложения
-            └── types/          TypeScript-типы
+│       ├── main.go                  # точка входа
+│       ├── migrations/              # 001_init.sql, 002_fix_listing_status.sql
+│       └── internal/
+│           ├── config/              # env-конфиг (JWT_SECRET обязателен)
+│           ├── db/                  # подключение к PostgreSQL
+│           ├── redis/               # подключение к Redis (опционально)
+│           ├── middleware/          # JWT-auth + rate limiter
+│           ├── models/              # структуры данных
+│           ├── repository/          # запросы к БД
+│           ├── handlers/            # HTTP-хендлеры
+│           └── router/              # маршруты
+└── frontend/almarent/
+└── src/
+├── api/                     # client.ts + обёртки эндпоинтов
+├── components/              # карточки, карты, скелетоны, пустые состояния
+├── constants/               # общие константы (районы)
+├── context/                 # AuthContext
+├── pages/                   # страницы
+└── index.css                # дизайн-система (CSS-переменные)
+plain
 
-Локальный запуск
+## Запуск локально
 
-Требования
+### 1. База данных
 
+Нужна PostgreSQL (14+). Создай БД и накати миграции **по порядку**:
 
-Go 1.22+
-Node.js 18+
-PostgreSQL 15+
-Redis (опционально для текущей версии)
-
-
-1. База данных
-
-Создайте базу данных PostgreSQL:
-
-sqlCREATE DATABASE almarent;
-
-Примените миграции — выполните содержимое файла backend/cmd/migrations/001_init.sql в созданной базе (через psql или pgAdmin).
-
+```sql
+-- 1. backend/cmd/migrations/001_init.sql
+-- 2. backend/cmd/migrations/002_fix_listing_status.sql
 2. Backend
+Требуется Go 1.22+.
+bash
+cd backend
 
-bashcd backend/cmd
+# создай .env:
+#   DATABASE_URL=postgres://user:password@localhost:5432/almarent?sslmode=disable
+#   JWT_SECRET=<длинная случайная строка, минимум 32 символа>
+#   PORT=8080                      (опционально)
+#   REDIS_URL=redis://localhost:6379  (опционально, без него стартует с warning)
 
-Создайте файл .env на основе .env.example:
-
-envPORT=8080
-DATABASE_URL=postgres://postgres:ваш_пароль@localhost:5432/almarent?sslmode=disable
-REDIS_URL=redis://localhost:6379
-JWT_SECRET=замените_на_случайную_строку
-
-Установите зависимости и запустите сервер:
-
-bashgo mod tidy
-go run main.go
-
-Backend будет доступен на http://localhost:8080.
-
+go mod tidy
+go run ./cmd
+Сервер поднимется на :8080. Без JWT_SECRET сервер не стартует — это осознанная защита.
 3. Frontend
+Требуется Node 18+.
+bash
+cd frontend/almarent
 
-bashcd frontend/almarent
+# создай .env (опционально):
+#   VITE_API_URL=http://localhost:8080/api
+#   VITE_CLOUDINARY_CLOUD_NAME=<твой cloud name>
+#   VITE_CLOUDINARY_UPLOAD_PRESET=<твой unsigned preset>
 
-Создайте файл .env:
-
-envVITE_API_URL=http://localhost:8080/api
-
-Установите зависимости и запустите:
-
-bashnpm install
+npm install
 npm run dev
+Открой http://localhost:5173
+API (кратко)
+plain
+POST   /api/auth/register          регистрация (role: tenant | landlord)
+POST   /api/auth/login             вход (rate limit: 10/мин с IP)
 
-Frontend будет доступен на http://localhost:5173.
+GET    /api/listings               список (?district&price_min&price_max&rooms&sort)
+GET    /api/listings/map           объявления с координатами
+GET    /api/listings/:id           одно объявление (404 если нет)
+POST   /api/listings               создать (auth)
+PUT    /api/listings/:id           обновить (auth, только владелец)
+DELETE /api/listings/:id           мягкое удаление (auth, владелец)
+POST   /api/listings/:id/archive   в архив
+POST   /api/listings/:id/restore   из архива
+GET    /api/my-listings            мои объявления (auth)
 
-API-эндпоинты
+POST   /api/listings/:id/photos    прикрепить фото по URL Cloudinary (auth)
 
-Аутентификация
+POST   /api/listings/:id/favorite  в избранное
+DELETE /api/listings/:id/favorite  из избранного
+GET    /api/favorites              моё избранное
 
-МетодПутьОписаниеТребует токенPOST/api/auth/registerРегистрация пользователяНетPOST/api/auth/loginВход в системуНет
+POST   /api/chats                  начать чат по объявлению (auth)
+GET    /api/chats                  мои чаты (auth)
+GET    /api/chats/:id/messages     сообщения (?limit=50&offset=0), только участник
+POST   /api/chats/:id/messages     отправить, только участник
 
-Объявления
-
-МетодПутьОписаниеТребует токенGET/api/listingsСписок объявлений с фильтрамиНетGET/api/listings/:idДетали объявленияНетPOST/api/listingsСоздать объявлениеДаPUT/api/listings/:idРедактировать объявлениеДаDELETE/api/listings/:idУдалить объявлениеДаGET/api/listings/:id/photosФотографии объявленияНетPOST/api/listings/:id/photosПрикрепить фото к объявлениюДа
-
-Фото
-
-МетодПутьОписаниеТребует токенPOST/api/uploadЗагрузить файл фотоДа
-
-Чат
-
-МетодПутьОписаниеТребует токенPOST/api/chatsСоздать/получить чат по объявлениюДаGET/api/chatsСписок своих чатовДаGET/api/chats/:id/messagesИстория сообщенийДаPOST/api/chats/:id/messagesОтправить сообщениеДа
-
-Параметры фильтрации GET /api/listings
-
-ПараметрТипОписаниеdistrictstringРайон городаprice_minnumberМинимальная ценаprice_maxnumberМаксимальная ценаroomsnumberКоличество комнатsortstringnewest, price_asc, price_desc
-
-Автор
-
-Харитонов Владимир
+GET    /api/me                     текущий пользователь (auth)
+Деплой
+Frontend: Vercel (есть vercel.json). Не забудь задать env-переменные VITE_*.
+Backend: любой хостинг с Go + PostgreSQL. Обязательно задай JWT_SECRET и выполни миграции на продовой БД.
+Фото лежат в Cloudinary — диск сервера не используется.
+Roadmap
+[ ] Refresh-токены
+[ ] Счётчик непрочитанных в чатах + WebSocket вместо polling
+[ ] Bulk-проверка избранного (убрать N+1 на карточках)
+[ ] Удаление фото из Cloudinary при удалении объявления
+[ ] Модерация объявлений
+[ ] Тесты и CI
+Учебный проект. Автор: Харитонов Владимир.
