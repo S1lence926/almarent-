@@ -3,6 +3,7 @@ import type { Listing } from '../types';
 import { ListingCard } from '../components/ListingCard';
 import { getMyFavorites } from '../api/favorites';
 import { useAuth } from '../context/AuthContext';
+import { EmptyState } from '../components/EmptyState';
 
 export const Favorites = () => {
   const { token } = useAuth();
@@ -13,12 +14,19 @@ export const Favorites = () => {
   }, [token]);
 
   return (
-    <div style={{ maxWidth: '1200px', margin: '0 auto', padding: '2rem' }}>
+    <div className="container">
       <h2 style={{ marginBottom: '1.5rem' }}>Избранное</h2>
       {listings.length === 0 ? (
-        <p style={{ color: '#6b7280' }}>У вас пока нет избранных объявлений</p>
+        /* Идея 3: пустое состояние с возвратом в сценарий поиска */
+        <EmptyState
+          icon="♡"
+          title="Пока пусто"
+          text="Сохраняйте понравившиеся варианты, чтобы не потерять их."
+          actionLabel="Найти жильё"
+          actionTo="/"
+        />
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1.5rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(280px, 100%), 1fr))', gap: '1.5rem' }}>
           {listings.map(l => <ListingCard key={l.id} listing={l} />)}
         </div>
       )}

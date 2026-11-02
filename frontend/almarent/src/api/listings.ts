@@ -1,4 +1,4 @@
-const API = import.meta.env.VITE_API_URL;
+import { apiFetch } from './client';
 
 export interface ListingFilters {
   district?: string;
@@ -8,112 +8,41 @@ export interface ListingFilters {
   sort?: string;
 }
 
-export const getListings = async (filters: ListingFilters = {}) => {
+export const getListings = (filters: ListingFilters = {}) => {
   const params = new URLSearchParams();
   Object.entries(filters).forEach(([k, v]) => {
-    if (v !== undefined && v !== '') params.append(k, String(v));
+    if (v !== '' && v !== undefined && v !== null) params.append(k, String(v));
   });
-  const res = await fetch(`${API}/listings?${params}`);
-  return res.json();
+  const qs = params.toString();
+  return apiFetch(`/listings${qs ? `?${qs}` : ''}`);
 };
 
-export const getListing = async (id: string) => {
-  const res = await fetch(`${API}/listings/${id}`);
-  return res.json();
-};
+export const getListing = (id: string) => apiFetch(`/listings/${id}`);
 
-export const getListingsForMap = async () => {
-  const res = await fetch(`${API}/listings/map`);
-  return res.json();
-};
+export const createListing = (data: any, token: string) =>
+  apiFetch('/listings', { method: 'POST', body: JSON.stringify(data) }, token);
 
-export const getMyListings = async (token: string) => {
-  const res = await fetch(`${API}/my-listings`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  const data = await res.json();
-  return Array.isArray(data) ? data : [];
-};
+export const updateListing = (id: string, data: any, token: string) =>
+  apiFetch(`/listings/${id}`, { method: 'PUT', body: JSON.stringify(data) }, token);
 
-export const createListing = async (data: object, token: string) => {
-  const res = await fetch(`${API}/listings`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify(data),
-  });
-  if (!res.ok) throw new Error('Failed to create listing');
-  return res.json();
-};
+export const deleteListing = (id: string, token: string) =>
+  apiFetch(`/listings/${id}`, { method: 'DELETE' }, token);
 
-export const archiveListing = async (id: string, token: string) => {
-  await fetch(`${API}/listings/${id}/archive`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-  });
-};
+export const getMyListings = (token: string) => apiFetch('/my-listings', {}, token);
 
-export const restoreListing = async (id: string, token: string) => {
-  await fetch(`${API}/listings/${id}/restore`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-  });
-};
+export const getMapListings = () => apiFetch('/listings/map');
 
-export const hardDeleteListing = async (id: string, token: string) => {
-  await fetch(`${API}/listings/${id}/hard`, {
-    method: 'DELETE',
-    headers: { Authorization: `Bearer ${token}` },
-  });
-};
+export const archiveListing = (id: string, token: string) =>
+  apiFetch(`/listings/${id}/archive`, { method: 'POST' }, token);
 
-export const deleteListing = async (id: string, token: string) => {
-  await fetch(`${API}/listings/${id}`, {
-    method: 'DELETE',
-    headers: { Authorization: `Bearer ${token}` },
-  });
-};
+export const restoreListing = (id: string, token: string) =>
+  apiFetch(`/listings/${id}/restore`, { method: 'POST' }, token);
 
-// === ИЗБРАННОЕ ===
-export const addToFavorites = async (listingId: string, token: string) => {
-  const res = await fetch(`${API}/listings/${listingId}/favorite`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) throw new Error('Failed to add to favorites');
-  return res.json();
-};
+export const hardDeleteListing = (id: string, token: string) =>
+  apiFetch(`/listings/${id}/hard`, { method: 'DELETE' }, token);
 
-export const removeFromFavorites = async (listingId: string, token: string) => {
-  const res = await fetch(`${API}/listings/${listingId}/favorite`, {
-    method: 'DELETE',
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) throw new Error('Failed to remove from favorites');
-  return res.json();
-};
-
-export const getFavorites = async (token: string) => {
-  const res = await fetch(`${API}/favorites`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  return res.json();
-};
-
-// === ФОТО ===
-export const attachPhotoToListing = async (
-  listingId: string,
-  photoUrl: string,
-  isMain: boolean,
-  token: string
-) => {
-  const res = await fetch(`${API}/listings/${listingId}/photos`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({ url: photoUrl, is_main: isMain }),
-  });
-  if (!res.ok) throw new Error('Failed to attach photo');
-  return res.json();
-};
+export const attachPhotoToListing = (id: string, url: string, isMain: boolean, token: string) =>
+  apiFetch(`/listings/${id}/photos`,
+    { method: 'POST', body: JSON.stringify({ url, is_main: isMain }) }, token);
+    // Алиас под старое имя (MapView.tsx его использует)
+export const getListingsForMap = getMapListings;

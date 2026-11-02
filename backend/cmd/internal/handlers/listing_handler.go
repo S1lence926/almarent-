@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"fmt"
 	"net/http"
 	"strconv"
 
@@ -17,6 +16,22 @@ type ListingHandler struct {
 
 func NewListingHandler(repo *repository.ListingRepo) *ListingHandler {
 	return &ListingHandler{repo: repo}
+}
+
+// listingInput — валидация на бэке
+type listingInput struct {
+	Title        string   `json:"title" binding:"required,min=5,max=255"`
+	Description  string   `json:"description" binding:"required,min=30"`
+	Price        float64  `json:"price" binding:"required,gt=0"`
+	District     string   `json:"district" binding:"required,max=100"`
+	Address      string   `json:"address" binding:"required,min=5,max=500"`
+	Rooms        int      `json:"rooms" binding:"required,min=1,max=20"`
+	Floor        *int     `json:"floor" binding:"omitempty,min=0,max=200"`
+	HasFurniture bool     `json:"has_furniture"`
+	HasWifi      bool     `json:"has_wifi"`
+	HasWasher    bool     `json:"has_washer"`
+	Latitude     *float64 `json:"latitude" binding:"omitempty,min=-90,max=90"`
+	Longitude    *float64 `json:"longitude" binding:"omitempty,min=-180,max=180"`
 }
 
 func (h *ListingHandler) GetAll(c *gin.Context) {
@@ -52,17 +67,28 @@ func (h *ListingHandler) GetByID(c *gin.Context) {
 }
 
 func (h *ListingHandler) Create(c *gin.Context) {
-	var input models.Listing
+	var input listingInput
 	if err := c.ShouldBindJSON(&input); err != nil {
-		fmt.Println("BIND ERROR:", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	input.OwnerID = c.GetString("user_id")
 
-	listing, err := h.repo.Create(c.Request.Context(), &input)
+	listing, err := h.repo.Create(c.Request.Context(), &models.Listing{
+		OwnerID:      c.GetString("user_id"),
+		Title:        input.Title,
+		Description:  input.Description,
+		Price:        input.Price,
+		District:     input.District,
+		Address:      input.Address,
+		Rooms:        input.Rooms,
+		Floor:        input.Floor,
+		HasFurniture: input.HasFurniture,
+		HasWifi:      input.HasWifi,
+		HasWasher:    input.HasWasher,
+		Latitude:     input.Latitude,
+		Longitude:    input.Longitude,
+	})
 	if err != nil {
-		fmt.Println("CREATE LISTING ERROR:", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
@@ -70,15 +96,29 @@ func (h *ListingHandler) Create(c *gin.Context) {
 }
 
 func (h *ListingHandler) Update(c *gin.Context) {
-	var input models.Listing
+	var input listingInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	input.ID = c.Param("id")
-	input.OwnerID = c.GetString("user_id")
 
-	if err := h.repo.Update(c.Request.Context(), &input); err != nil {
+	err := h.repo.Update(c.Request.Context(), &models.Listing{
+		ID:           c.Param("id"),
+		OwnerID:      c.GetString("user_id"),
+		Title:        input.Title,
+		Description:  input.Description,
+		Price:        input.Price,
+		District:     input.District,
+		Address:      input.Address,
+		Rooms:        input.Rooms,
+		Floor:        input.Floor,
+		HasFurniture: input.HasFurniture,
+		HasWifi:      input.HasWifi,
+		HasWasher:    input.HasWasher,
+		Latitude:     input.Latitude,
+		Longitude:    input.Longitude,
+	})
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
@@ -92,6 +132,7 @@ func (h *ListingHandler) Delete(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "deleted"})
 }
+
 func (h *ListingHandler) GetMyListings(c *gin.Context) {
 	ownerID := c.GetString("user_id")
 	listings, err := h.repo.GetByOwner(c.Request.Context(), ownerID)

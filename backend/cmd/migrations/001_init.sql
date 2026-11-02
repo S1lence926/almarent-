@@ -1,66 +1,34 @@
-CREATE TYPE user_role AS ENUM ('tenant', 'landlord');
+-- 002_fix_listing_status.sql — выполнить на СУЩЕСТВУЮЩЕЙ базе
+ALTER TABLE users    ADD COLUMN IF NOT EXISTS is_premium BOOLEAN NOT NULL DEFAULT false;
 
-CREATE TABLE users (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    name VARCHAR(100) NOT NULL,
-    email VARCHAR(255) UNIQUE NOT NULL,
-    password_hash VARCHAR(255) NOT NULL,
-    role user_role NOT NULL DEFAULT 'tenant',
-    phone VARCHAR(20),
-    avatar_url TEXT,
-    created_at TIMESTAMP DEFAULT NOW()
-);
+ALTER TABLE listings ADD COLUMN IF NOT EXISTS status     VARCHAR(20)      NOT NULL DEFAULT 'active';
+ALTER TABLE listings ADD COLUMN IF NOT EXISTS latitude   DOUBLE PRECISION;
+ALTER TABLE listings ADD COLUMN IF NOT EXISTS longitude  DOUBLE PRECISION;
 
-CREATE TABLE listings (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    owner_id UUID REFERENCES users(id) ON DELETE CASCADE,
-    title VARCHAR(255) NOT NULL,
-    description TEXT,
-    price NUMERIC(10,2) NOT NULL,
-    district VARCHAR(100) NOT NULL,
-    address TEXT NOT NULL,
-    rooms INT NOT NULL,
-    floor INT,
-    has_furniture BOOLEAN DEFAULT false,
-    has_wifi BOOLEAN DEFAULT false,
-    has_washer BOOLEAN DEFAULT false,
-    is_active BOOLEAN DEFAULT true,
-    created_at TIMESTAMP DEFAULT NOW(),
-    updated_at TIMESTAMP DEFAULT NOW()
-);
+UPDATE listings SET status='archived' WHERE is_active = false AND status = 'active';
 
-CREATE TABLE listing_photos (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    listing_id UUID REFERENCES listings(id) ON DELETE CASCADE,
-    url TEXT NOT NULL,
-    is_main BOOLEAN DEFAULT false
-);
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'listings_status_check') THEN
+        ALTER TABLE listings ADD CONSTRAINT listings_status_check
+            CHECK (status IN ('active', 'archived', 'deleted'));
+    END IF;
+END $$;
 
-CREATE TABLE favorites (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
-    listing_id UUID REFERENCES listings(id) ON DELETE CASCADE,
-    created_at TIMESTAMP DEFAULT NOW(),
-    UNIQUE(user_id, listing_id)
-);
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                   WHERE conname = 'listings_price_check' AND conrelid = 'listings'::regclass) THEN
+        ALTER TABLE listings ADD CONSTRAINT listings_price_check CHECK (price > 0);
+    END IF;
+END $$;
 
-CREATE TABLE chats (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id UUID REFERENCES users(id) ON DELETE CASCADE,
-    landlord_id UUID REFERENCES users(id) ON DELETE CASCADE,
-    listing_id UUID REFERENCES listings(id) ON DELETE CASCADE,
-    created_at TIMESTAMP DEFAULT NOW(),
-    UNIQUE(tenant_id, landlord_id, listing_id)
-);
-
-CREATE TABLE messages (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    chat_id UUID REFERENCES chats(id) ON DELETE CASCADE,
-    sender_id UUID REFERENCES users(id) ON DELETE CASCADE,
-    content TEXT NOT NULL,
-    created_at TIMESTAMP DEFAULT NOW()
-);
-
-CREATE INDEX idx_listings_district ON listings(district);
-CREATE INDEX idx_listings_price ON listings(price);
-CREATE INDEX idx_messages_chat_id ON messages(chat_id);
+CREATE INDEX IF NOT EXISTS idx_listings_status    ON listings(status);
+CREATE INDEX IF NOT EXISTS idx_listings_owner     ON listings(owner_id);
+CREATE INDEX IF NOT EXISTS idx_listings_district  ON listings(district);
+CREATE INDEX IF NOT EXISTS idx_listings_price     ON listings(price);
+CREATE INDEX IF NOT EXISTS idx_photos_listing     ON listing_photos(listing_id);
+CREATE INDEX IF NOT EXISTS idx_favorites_user     ON favorites(user_id);
+CREATE INDEX IF NOT EXISTS idx_chats_tenant       ON chats(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_chats_landlord     ON chats(landlord_id);
+CREATE INDEX IF NOT EXISTS idx_chats_listing      ON chats(listing_id);
+CREATE INDEX IF NOT EXISTS idx_messages_chat      ON messages(chat_id);
+CREATE INDEX IF NOT EXISTS idx_users_email        ON users(email);

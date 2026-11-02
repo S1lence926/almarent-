@@ -2,11 +2,14 @@ package repository
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 
 	"almarent/internal/models"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/lib/pq"
 )
 
 type ListingRepo struct {
@@ -23,91 +26,97 @@ type ListingFilter struct {
 	PriceMax float64
 	Rooms    int
 	SortBy   string
+	Limit    int
+}
+
+// Один запрос вместо N+1: фото собираются array_agg'ом.
+const selectWithPhotos = `
+	SELECT l.*,
+	       COALESCE(array_agg(lp.url ORDER BY lp.is_main DESC) FILTER (WHERE lp.url IS NOT NULL), '{}') AS photos
+	FROM listings l
+	LEFT JOIN listing_photos lp ON lp.listing_id = l.id`
+
+type listingRow struct {
+	models.Listing
+	Photos pq.StringArray `db:"photos"`
 }
 
 func (r *ListingRepo) GetAll(ctx context.Context, f ListingFilter) ([]models.Listing, error) {
-	query := "SELECT * FROM listings WHERE is_active = true"
+	query := selectWithPhotos + " WHERE l.status = 'active'"
 	args := []interface{}{}
 	i := 1
 
 	if f.District != "" {
-		query += fmt.Sprintf(" AND district = $%d", i)
+		query += fmt.Sprintf(" AND l.district = $%d", i)
 		args = append(args, f.District)
 		i++
 	}
 	if f.PriceMin > 0 {
-		query += fmt.Sprintf(" AND price >= $%d", i)
+		query += fmt.Sprintf(" AND l.price >= $%d", i)
 		args = append(args, f.PriceMin)
 		i++
 	}
 	if f.PriceMax > 0 {
-		query += fmt.Sprintf(" AND price <= $%d", i)
+		query += fmt.Sprintf(" AND l.price <= $%d", i)
 		args = append(args, f.PriceMax)
 		i++
 	}
 	if f.Rooms > 0 {
-		query += fmt.Sprintf(" AND rooms = $%d", i)
+		query += fmt.Sprintf(" AND l.rooms = $%d", i)
 		args = append(args, f.Rooms)
 		i++
 	}
 
+	// GROUP BY всегда до ORDER BY / LIMIT
+	query += " GROUP BY l.id"
+
 	switch f.SortBy {
 	case "price_asc":
-		query += " ORDER BY price ASC"
+		query += " ORDER BY l.price ASC"
 	case "price_desc":
-		query += " ORDER BY price DESC"
+		query += " ORDER BY l.price DESC"
 	default:
-		query += " ORDER BY created_at DESC"
+		query += " ORDER BY l.created_at DESC"
 	}
 
-	var listings []models.Listing
-	err := r.db.SelectContext(ctx, &listings, query, args...)
-	if err != nil {
+	limit := f.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 60
+	}
+	query += fmt.Sprintf(" LIMIT %d", limit)
+
+	var rows []listingRow
+	if err := r.db.SelectContext(ctx, &rows, query, args...); err != nil {
 		return nil, err
 	}
-
-	for i := range listings {
-		photos, perr := r.getPhotos(ctx, listings[i].ID)
-		if perr == nil {
-			listings[i].Photos = photos
-		}
-	}
-
-	return listings, nil
+	return toListings(rows), nil
 }
 
 func (r *ListingRepo) GetByID(ctx context.Context, id string) (*models.Listing, error) {
-	listing := &models.Listing{}
-	err := r.db.GetContext(ctx, listing, "SELECT * FROM listings WHERE id = $1", id)
+	var row listingRow
+	err := r.db.GetContext(ctx, &row,
+		selectWithPhotos+" WHERE l.id = $1 GROUP BY l.id", id)
 	if err != nil {
 		return nil, err
 	}
-
-	photos, err := r.getPhotos(ctx, listing.ID)
-	if err == nil {
-		listing.Photos = photos
-	}
-
-	return listing, nil
-}
-
-func (r *ListingRepo) getPhotos(ctx context.Context, listingID string) ([]string, error) {
-	var urls []string
-	err := r.db.SelectContext(ctx, &urls,
-		"SELECT url FROM listing_photos WHERE listing_id = $1 ORDER BY is_main DESC", listingID)
-	return urls, err
+	l := row.Listing
+	l.Photos = row.Photos
+	return &l, nil
 }
 
 func (r *ListingRepo) Create(ctx context.Context, l *models.Listing) (*models.Listing, error) {
+	// latitude/longitude теперь реально сохраняются
 	query := `INSERT INTO listings
-	          (owner_id, title, description, price, district, address, rooms, floor, has_furniture, has_wifi, has_washer)
-	          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+	          (owner_id, title, description, price, district, address, rooms, floor,
+	           has_furniture, has_wifi, has_washer, latitude, longitude)
+	          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
 	          RETURNING *`
 	result := &models.Listing{}
 	err := r.db.QueryRowxContext(ctx, query,
 		l.OwnerID, l.Title, l.Description, l.Price,
 		l.District, l.Address, l.Rooms, l.Floor,
 		l.HasFurniture, l.HasWifi, l.HasWasher,
+		l.Latitude, l.Longitude,
 	).StructScan(result)
 	return result, err
 }
@@ -116,41 +125,38 @@ func (r *ListingRepo) Update(ctx context.Context, l *models.Listing) error {
 	_, err := r.db.ExecContext(ctx,
 		`UPDATE listings SET title=$1, description=$2, price=$3, district=$4,
 		 address=$5, rooms=$6, floor=$7, has_furniture=$8, has_wifi=$9,
-		 has_washer=$10, updated_at=NOW()
-		 WHERE id=$11 AND owner_id=$12`,
+		 has_washer=$10, latitude=$11, longitude=$12, updated_at=NOW()
+		 WHERE id=$13 AND owner_id=$14`,
 		l.Title, l.Description, l.Price, l.District,
 		l.Address, l.Rooms, l.Floor,
 		l.HasFurniture, l.HasWifi, l.HasWasher,
+		l.Latitude, l.Longitude,
 		l.ID, l.OwnerID,
 	)
 	return err
 }
 
+// Delete — мягкое удаление через единый статус
 func (r *ListingRepo) Delete(ctx context.Context, id, ownerID string) error {
 	_, err := r.db.ExecContext(ctx,
-		"UPDATE listings SET is_active=false WHERE id=$1 AND owner_id=$2",
+		"UPDATE listings SET status='deleted', is_active=false WHERE id=$1 AND owner_id=$2",
 		id, ownerID,
 	)
 	return err
 }
-// Получить объявления пользователя (все статусы)
+
 func (r *ListingRepo) GetByOwner(ctx context.Context, ownerID string) ([]models.Listing, error) {
-	var listings []models.Listing
-	err := r.db.SelectContext(ctx, &listings,
-		"SELECT * FROM listings WHERE owner_id = $1 AND status != 'deleted' ORDER BY created_at DESC",
+	var rows []listingRow
+	err := r.db.SelectContext(ctx, &rows,
+		selectWithPhotos+" WHERE l.owner_id = $1 AND l.status != 'deleted' GROUP BY l.id ORDER BY l.created_at DESC",
 		ownerID,
 	)
 	if err != nil {
 		return nil, err
 	}
-	for i := range listings {
-		photos, _ := r.getPhotos(ctx, listings[i].ID)
-		listings[i].Photos = photos
-	}
-	return listings, nil
+	return toListings(rows), nil
 }
 
-// Архивировать объявление
 func (r *ListingRepo) Archive(ctx context.Context, id, ownerID string) error {
 	_, err := r.db.ExecContext(ctx,
 		"UPDATE listings SET status='archived', is_active=false WHERE id=$1 AND owner_id=$2",
@@ -159,7 +165,6 @@ func (r *ListingRepo) Archive(ctx context.Context, id, ownerID string) error {
 	return err
 }
 
-// Восстановить из архива
 func (r *ListingRepo) Restore(ctx context.Context, id, ownerID string) error {
 	_, err := r.db.ExecContext(ctx,
 		"UPDATE listings SET status='active', is_active=true WHERE id=$1 AND owner_id=$2",
@@ -168,27 +173,38 @@ func (r *ListingRepo) Restore(ctx context.Context, id, ownerID string) error {
 	return err
 }
 
-// Hard delete
 func (r *ListingRepo) HardDelete(ctx context.Context, id, ownerID string) error {
+	// Реальное удаление строки — только если объявление уже со статусом 'deleted'
 	_, err := r.db.ExecContext(ctx,
-		"UPDATE listings SET status='deleted', is_active=false WHERE id=$1 AND owner_id=$2",
+		"DELETE FROM listings WHERE id=$1 AND owner_id=$2 AND status='deleted'",
 		id, ownerID,
 	)
 	return err
 }
 
-// Для карты — все активные с координатами
 func (r *ListingRepo) GetForMap(ctx context.Context) ([]models.Listing, error) {
-	var listings []models.Listing
-	err := r.db.SelectContext(ctx, &listings,
-		"SELECT * FROM listings WHERE status='active' AND latitude IS NOT NULL AND longitude IS NOT NULL",
-	)
+	var rows []listingRow
+	err := r.db.SelectContext(ctx, &rows,
+		selectWithPhotos+` WHERE l.status='active' AND l.latitude IS NOT NULL AND l.longitude IS NOT NULL
+		GROUP BY l.id`)
 	if err != nil {
 		return nil, err
 	}
-	for i := range listings {
-		photos, _ := r.getPhotos(ctx, listings[i].ID)
-		listings[i].Photos = photos
+	return toListings(rows), nil
+}
+
+func toListings(rows []listingRow) []models.Listing {
+	listings := make([]models.Listing, 0, len(rows))
+	for _, row := range rows {
+		l := row.Listing
+		l.Photos = row.Photos
+		listings = append(listings, l)
 	}
-	return listings, nil
+	return listings
+}
+
+var ErrNotFound = errors.New("not found")
+
+func isNoRows(err error) bool {
+	return errors.Is(err, sql.ErrNoRows)
 }

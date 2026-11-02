@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { getMyListings, archiveListing, restoreListing, hardDeleteListing } from '../api/listings';
 import { useAuth } from '../context/AuthContext';
 import type { Listing } from '../types';
+import { EmptyState } from '../components/EmptyState';
 
 export const MyListings = () => {
   const { token } = useAuth();
@@ -72,9 +73,24 @@ export const MyListings = () => {
       {loading ? (
         <p style={{ color: 'var(--ink-soft)' }}>Загрузка...</p>
       ) : filtered.length === 0 ? (
-        <p style={{ color: 'var(--ink-soft)' }}>
-          {tab === 'active' ? 'У вас нет активных объявлений' : 'Архив пуст'}
-        </p>
+        /* Идея 3: пустые состояния для обеих вкладок */
+        tab === 'active' ? (
+          <EmptyState
+            icon="📋"
+            title="У вас нет активных объявлений"
+            text="Разместите объявление — это займёт пару минут."
+            actionLabel="Разместить объявление"
+            actionTo="/listings/create"
+          />
+        ) : (
+          <EmptyState
+            icon="📦"
+            title="Архив пуст"
+            text="Архивированные объявления будут появляться здесь."
+            actionLabel="К моим объявлениям"
+            onAction={() => setTab('active')}
+          />
+        )
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           {filtered.map(l => (

@@ -32,25 +32,22 @@ func (r *FavoriteRepo) Remove(ctx context.Context, userID, listingID string) err
 	return err
 }
 
+// GetByUser — избранное с фото одним запросом
 func (r *FavoriteRepo) GetByUser(ctx context.Context, userID string) ([]models.Listing, error) {
-	var listings []models.Listing
-	err := r.db.SelectContext(ctx, &listings,
-		`SELECT l.* FROM listings l
-		 INNER JOIN favorites f ON f.listing_id = l.id
-		 WHERE f.user_id = $1`, userID,
+	var rows []listingRow
+	err := r.db.SelectContext(ctx, &rows,
+		`SELECT l.*,
+		        COALESCE(array_agg(lp.url ORDER BY lp.is_main DESC) FILTER (WHERE lp.url IS NOT NULL), '{}') AS photos
+		 FROM favorites f
+		 INNER JOIN listings l ON l.id = f.listing_id
+		 LEFT JOIN listing_photos lp ON lp.listing_id = l.id
+		 WHERE f.user_id = $1 AND l.status != 'deleted'
+		 GROUP BY l.id`, userID,
 	)
 	if err != nil {
 		return nil, err
 	}
-	for i := range listings {
-		var urls []string
-		r.db.SelectContext(ctx, &urls,
-			"SELECT url FROM listing_photos WHERE listing_id = $1 ORDER BY is_main DESC",
-			listings[i].ID,
-		)
-		listings[i].Photos = urls
-	}
-	return listings, nil
+	return toListings(rows), nil
 }
 
 func (r *FavoriteRepo) IsFavorite(ctx context.Context, userID, listingID string) (bool, error) {

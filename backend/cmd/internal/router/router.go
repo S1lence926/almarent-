@@ -2,6 +2,7 @@ package router
 
 import (
 	"strings"
+	"time"
 
 	"almarent/internal/config"
 	"almarent/internal/handlers"
@@ -48,23 +49,21 @@ func Setup(db *sqlx.DB, rdb *redis.Client, cfg *config.Config) *gin.Engine {
 	favoriteHandler := handlers.NewFavoriteHandler(favoriteRepo, listingRepo)
 
 	authMW := middleware.Auth(cfg.JWTSecret)
+	// Брутфорс-защита: 10 попыток логина в минуту с одного IP
+	loginLimiter := middleware.LoginRateLimit(10, time.Minute)
 
 	api := r.Group("/api")
 	{
-		// Auth
 		api.POST("/auth/register", authHandler.Register)
-		api.POST("/auth/login", authHandler.Login)
+		api.POST("/auth/login", loginLimiter, authHandler.Login)
 
-		// Listings — публичные
 		api.GET("/listings", listingHandler.GetAll)
 		api.GET("/listings/map", listingHandler.GetForMap)
 		api.GET("/listings/:id", listingHandler.GetByID)
 		api.GET("/listings/:id/photos", photoHandler.GetByListing)
 
-		// Favorites check — с опциональной авторизацией (обрабатывается внутри хендлера)
 		api.GET("/listings/:id/favorite", authMW, favoriteHandler.Check)
 
-		// Listings — защищённые
 		api.POST("/listings", authMW, listingHandler.Create)
 		api.PUT("/listings/:id", authMW, listingHandler.Update)
 		api.DELETE("/listings/:id", authMW, listingHandler.Delete)
@@ -73,25 +72,20 @@ func Setup(db *sqlx.DB, rdb *redis.Client, cfg *config.Config) *gin.Engine {
 		api.POST("/listings/:id/restore", authMW, listingHandler.Restore)
 		api.DELETE("/listings/:id/hard", authMW, listingHandler.HardDelete)
 
-		// Photos
-		api.POST("/upload", authMW, handlers.UploadPhoto)
 		api.POST("/listings/:id/photos", authMW, photoHandler.Add)
 
-		// Favorites — защищённые
 		api.POST("/listings/:id/favorite", authMW, favoriteHandler.Add)
 		api.DELETE("/listings/:id/favorite", authMW, favoriteHandler.Remove)
 		api.GET("/favorites", authMW, favoriteHandler.GetMyFavorites)
 
-		// Me
 		api.GET("/me", authMW, authHandler.GetMe)
 
-		// Chats
 		api.POST("/chats", authMW, chatHandler.StartChat)
 		api.GET("/chats", authMW, chatHandler.GetMyChats)
 		api.GET("/chats/:id/messages", authMW, chatHandler.GetMessages)
 		api.POST("/chats/:id/messages", authMW, chatHandler.SendMessage)
 	}
 
-	_ = rdb
+	_ = rdb // кэш на базе Redis будет подключён позже
 	return r
 }

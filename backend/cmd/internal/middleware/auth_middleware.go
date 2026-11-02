@@ -35,8 +35,16 @@ func Auth(jwtSecret string) gin.HandlerFunc {
 			return
 		}
 
-		c.Set("user_id", claims["user_id"].(string))
-		c.Set("role", claims["role"].(string))
+		// Безопасные type assertions: паника заменена на 401
+		userID, ok := claims["user_id"].(string)
+		if !ok || userID == "" {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid claims"})
+			return
+		}
+		role, _ := claims["role"].(string)
+
+		c.Set("user_id", userID)
+		c.Set("role", role)
 		c.Next()
 	}
 }

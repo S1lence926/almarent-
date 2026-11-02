@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getMyChats } from '../api/chat';
 import { useAuth } from '../context/AuthContext';
+import { EmptyState } from '../components/EmptyState';
 
 interface ChatItem {
   id: string;
@@ -24,7 +25,14 @@ export const Chat = () => {
     <div style={{ maxWidth: '700px', margin: '3rem auto', padding: '2rem' }}>
       <h2 style={{ marginBottom: '1.5rem', fontFamily: 'var(--font-display)' }}>Мои чаты</h2>
       {chats.length === 0 ? (
-        <p style={{ color: 'var(--ink-soft)' }}>У вас пока нет диалогов</p>
+        /* Идея 3: тот же паттерн пустого состояния */
+        <EmptyState
+          icon="💬"
+          title="У вас пока нет диалогов"
+          text="Напишите арендодателю по объявлению — ответ придёт сюда."
+          actionLabel="Найти жильё"
+          actionTo="/"
+        />
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
           {chats.map(c => (

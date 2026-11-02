@@ -2,9 +2,10 @@ package handlers
 
 import (
 	"net/http"
+	"strconv"
 
-	"almarent/internal/repository"
 	"almarent/internal/models"
+	"almarent/internal/repository"
 
 	"github.com/gin-gonic/gin"
 )
@@ -49,53 +50,64 @@ func (h *ChatHandler) StartChat(c *gin.Context) {
 	c.JSON(http.StatusOK, chat)
 }
 
+// requireParticipant — IDOR-защита: 403, если пользователь не участник чата
+func (h *ChatHandler) requireParticipant(c *gin.Context, chatID string) bool {
+	userID := c.GetString("user_id")
+	ok, err := h.repo.IsParticipant(c.Request.Context(), chatID, userID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return false
+	}
+	if !ok {
+		c.JSON(http.StatusForbidden, gin.H{"error": "доступ запрещён"})
+		return false
+	}
+	return true
+}
+
 func (h *ChatHandler) GetMyChats(c *gin.Context) {
 	userID := c.GetString("user_id")
-	chats, err := h.repo.GetByUser(c.Request.Context(), userID)
+	chats, err := h.repo.GetByUserWithListing(c.Request.Context(), userID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 	if chats == nil {
-		chats = []models.Chat{}
+		chats = []repository.ChatWithListing{}
 	}
-
-	type ChatWithListing struct {
-		models.Chat
-		ListingTitle   string `json:"listing_title"`
-		ListingAddress string `json:"listing_address"`
-	}
-
-	result := make([]ChatWithListing, 0, len(chats))
-	for _, chat := range chats {
-		listing, err := h.listingRepo.GetByID(c.Request.Context(), chat.ListingID)
-		cwl := ChatWithListing{Chat: chat}
-		if err == nil {
-			cwl.ListingTitle = listing.Title
-			cwl.ListingAddress = listing.Address
-		}
-		result = append(result, cwl)
-	}
-
-	c.JSON(http.StatusOK, result)
+	c.JSON(http.StatusOK, chats)
 }
 
 func (h *ChatHandler) GetMessages(c *gin.Context) {
 	chatID := c.Param("id")
-	messages, err := h.repo.GetMessages(c.Request.Context(), chatID)
+	if !h.requireParticipant(c, chatID) {
+		return
+	}
+
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
+
+	messages, err := h.repo.GetMessages(c.Request.Context(), chatID, limit, offset)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
+	}
+	if messages == nil {
+		messages = []models.Message{}
 	}
 	c.JSON(http.StatusOK, messages)
 }
 
 func (h *ChatHandler) SendMessage(c *gin.Context) {
 	chatID := c.Param("id")
+	if !h.requireParticipant(c, chatID) {
+		return
+	}
+
 	userID := c.GetString("user_id")
 
 	var input struct {
-		Content string `json:"content" binding:"required"`
+		Content string `json:"content" binding:"required,max=4000"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})

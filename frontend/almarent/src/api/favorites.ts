@@ -1,41 +1,16 @@
-const API = import.meta.env.VITE_API_URL;
+import { apiFetch } from './client';
 
-export const addFavorite = async (listingId: string, token: string) => {
-  const res = await fetch(`${API}/listings/${listingId}/favorite`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`Add favorite failed: ${res.status} ${err}`);
-  }
-};
+export const addToFavorites = (listingId: string, token: string) =>
+  apiFetch(`/listings/${listingId}/favorite`, { method: 'POST' }, token);
 
-export const removeFavorite = async (listingId: string, token: string) => {
-  const res = await fetch(`${API}/listings/${listingId}/favorite`, {
-    method: 'DELETE',
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`Remove favorite failed: ${res.status} ${err}`);
-  }
-};
+export const removeFromFavorites = (listingId: string, token: string) =>
+  apiFetch(`/listings/${listingId}/favorite`, { method: 'DELETE' }, token);
 
-export const checkFavorite = async (listingId: string, token: string | null): Promise<boolean> => {
-  if (!token) return false;
-  const res = await fetch(`${API}/listings/${listingId}/favorite`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) return false;
-  const data = await res.json();
-  return data?.is_favorite ?? false;
-};
+export const getMyFavorites = (token: string) => apiFetch('/favorites', {}, token);
 
-export const getMyFavorites = async (token: string) => {
-  const res = await fetch(`${API}/favorites`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  const data = await res.json();
-  return Array.isArray(data) ? data : [];
-};
+export const checkFavorite = (listingId: string, token: string) =>
+  apiFetch<{ is_favorite: boolean }>(`/listings/${listingId}/favorite`, {}, token);
+
+// Алиасы под старые имена (ListingCard.tsx и другие компоненты их используют)
+export const addFavorite = addToFavorites;
+export const removeFavorite = removeFromFavorites;

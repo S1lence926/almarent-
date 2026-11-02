@@ -12,6 +12,7 @@ import { CreateListing } from './pages/CreateListing';
 import { ListingDetail } from './pages/ListingDetail';
 import { MyListings } from './pages/MyListings';
 import { MapView } from './pages/MapView';
+import { NotFound } from './pages/NotFound';
 
 function App() {
   return (
@@ -30,6 +31,8 @@ function App() {
           <Route path="/listings/:id" element={<ListingDetail />} />
           <Route path="/my-listings" element={<MyListings />} />
           <Route path="/map" element={<MapView />} />
+          {/* Идея 3 из шорт-листа: страница 404 вместо пустого экрана */}
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

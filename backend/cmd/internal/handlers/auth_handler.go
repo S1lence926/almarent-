@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"fmt"
 	"net/http"
 	"time"
 
@@ -24,14 +23,19 @@ func NewAuthHandler(userRepo *repository.UserRepo, jwtSecret string) *AuthHandle
 
 func (h *AuthHandler) Register(c *gin.Context) {
 	var input struct {
-		Name     string      `json:"name" binding:"required"`
+		Name     string      `json:"name" binding:"required,min=2,max=100"`
 		Email    string      `json:"email" binding:"required,email"`
-		Password string      `json:"password" binding:"required,min=6"`
+		Password string      `json:"password" binding:"required,min=6,max=72"`
 		Role     models.Role `json:"role" binding:"required"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
-		fmt.Println("REGISTER BIND ERROR:", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	// Валидация enum роли
+	if input.Role != models.RoleTenant && input.Role != models.RoleLandlord {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "роль должна быть tenant или landlord"})
 		return
 	}
 
@@ -48,7 +52,6 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		Role:         input.Role,
 	})
 	if err != nil {
-		fmt.Println("REGISTER ERROR:", err)
 		c.JSON(http.StatusConflict, gin.H{"error": "email already exists"})
 		return
 	}
@@ -86,7 +89,7 @@ func (h *AuthHandler) generateToken(user *models.User) string {
 	claims := jwt.MapClaims{
 		"user_id": user.ID,
 		"role":    string(user.Role),
-		"exp":     time.Now().Add(30 * 24 * time.Hour).Unix(), // 30 дней
+		"exp":     time.Now().Add(30 * 24 * time.Hour).Unix(),
 	}
 	token, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(h.jwtSecret))
 	return token

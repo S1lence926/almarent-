@@ -7,6 +7,7 @@ import { PhotoUploader } from '../components/PhotoUploader';
 import { MapPicker } from '../components/MapPicker';
 
 const DISTRICTS = ['Есіл', 'Алматы', 'Бостандық', 'Медеу', 'Наурызбай', 'Турксіб', 'Жетісу', 'Алатау'];
+const DESCRIPTION_MIN = 30;
 
 const geocodeAddress = async (address: string) => {
   const query = encodeURIComponent(`Алматы, ${address}, Казахстан`);
@@ -26,16 +27,52 @@ const geocodeAddress = async (address: string) => {
   }
 };
 
+type FormState = {
+  title: string; description: string; price: string; district: string;
+  address: string; rooms: string; floor: string;
+  has_furniture: boolean; has_wifi: boolean; has_washer: boolean;
+};
+
+type FormErrors = Partial<Record<keyof FormState, string>>;
+
+const validateField = (key: keyof FormState, value: string): string => {
+  switch (key) {
+    case 'title':
+      if (!value.trim()) return 'Укажите заголовок';
+      if (value.trim().length < 5) return 'Минимум 5 символов';
+      return '';
+    case 'description':
+      if (!value.trim()) return 'Опишите жильё';
+      if (value.trim().length < DESCRIPTION_MIN) return `Минимум ${DESCRIPTION_MIN} символов`;
+      return '';
+    case 'price': {
+      if (!value.trim()) return 'Укажите цену';
+      if (!(Number(value) > 0)) return 'Цена должна быть больше 0';
+      return '';
+    }
+    case 'address':
+      if (!value.trim()) return 'Введите адрес';
+      if (value.trim().length < 5) return 'Уточните адрес (улица и номер дома)';
+      return '';
+    case 'rooms':
+      if (!value.trim() || !(Number(value) >= 1)) return 'Минимум 1 комната';
+      return '';
+    default:
+      return '';
+  }
+};
+
 export const CreateListing = () => {
   const { token } = useAuth();
   const navigate = useNavigate();
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<FormState>({
     title: '', description: '', price: '', district: DISTRICTS[0],
-    address: '', rooms: '1', floor: '', has_furniture: false,
-    has_wifi: false, has_washer: false,
+    address: '', rooms: '1', floor: '',
+    has_furniture: false, has_wifi: false, has_washer: false,
   });
   const [photos, setPhotos] = useState<string[]>([]);
-  const [error, setError] = useState('');
+  const [errors, setErrors] = useState<FormErrors>({});
+  const [submitError, setSubmitError] = useState('');
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [addressStatus, setAddressStatus] = useState<'idle' | 'checking' | 'valid' | 'invalid'>('idle');
   const [showMap, setShowMap] = useState(false);
@@ -54,10 +91,40 @@ export const CreateListing = () => {
     }
   };
 
+  const setField = (key: keyof FormState, value: string | boolean) => {
+    setForm(f => ({ ...f, [key]: value }));
+    // при вводе убираем ошибку поля — пользователь её уже видел
+    setErrors(e => ({ ...e, [key]: '' }));
+  };
+
+  const validateAll = (): FormErrors => {
+    const next: FormErrors = {};
+    (Object.keys(form) as (keyof FormState)[]).forEach(k => {
+      const msg = validateField(k, String(form[k]));
+      if (msg) next[k] = msg;
+    });
+    return next;
+  };
+
+  const scrollToFirstError = () => {
+    requestAnimationFrame(() => {
+      const el = document.querySelector('[data-field].field-has-error');
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
-    if (!form.address.trim()) { setError('Введите адрес'); return; }
+    setSubmitError('');
+
+    const nextErrors = validateAll();
+    setErrors(nextErrors);
+    const firstError = Object.keys(nextErrors)[0];
+    if (firstError) {
+      scrollToFirstError();
+      return;
+    }
 
     let finalCoords = coords;
     if (!finalCoords && form.address.trim()) {
@@ -79,40 +146,99 @@ export const CreateListing = () => {
       }
       navigate('/');
     } catch {
-      setError('Не удалось создать объявление');
+      setSubmitError('Не удалось создать объявление. Попробуйте ещё раз.');
     }
   };
 
-  const fieldStyle: React.CSSProperties = {
+  const fieldStyle = (key: keyof FormState): React.CSSProperties => ({
     padding: '0.75rem', borderRadius: '8px',
-    border: '1px solid var(--border)',
+    border: `1px solid ${errors[key] ? 'var(--terracotta)' : 'var(--border)'}`,
     fontFamily: 'var(--font-body)', fontSize: '0.9rem',
-  };
+  });
+
+  const Field = ({ name, label, children }: { name: keyof FormState; label?: string; children: React.ReactNode }) => (
+    <div
+      className={`field-group ${errors[name] ? 'field-has-error' : ''}`}
+      data-field={name}
+    >
+      {label && <span style={{ fontSize: '0.85rem', fontWeight: 500, marginBottom: '0.3rem' }}>{label}</span>}
+      {children}
+      {errors[name] && <span className="field-error-text" role="alert">{errors[name]}</span>}
+    </div>
+  );
+
+  const errorCount = Object.values(errors).filter(Boolean).length;
+  const descriptionLen = form.description.trim().length;
 
   return (
     <div style={{ maxWidth: '540px', margin: '3rem auto', padding: '2rem' }}>
       <h2 style={{ marginBottom: '1.5rem', fontFamily: 'var(--font-display)' }}>Новое объявление</h2>
-      {error && <p style={{ color: 'var(--terracotta)', fontSize: '0.9rem' }}>{error}</p>}
-      <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-        <input placeholder="Заголовок" value={form.title}
-          onChange={e => setForm({ ...form, title: e.target.value })} style={fieldStyle} />
-        <textarea placeholder="Описание" value={form.description}
-          onChange={e => setForm({ ...form, description: e.target.value })}
-          style={{ ...fieldStyle, minHeight: '100px' }} />
-        <input type="number" placeholder="Цена (₸/мес)" value={form.price}
-          onChange={e => setForm({ ...form, price: e.target.value })} style={fieldStyle} />
-        <select value={form.district} onChange={e => setForm({ ...form, district: e.target.value })} style={fieldStyle}>
-          {DISTRICTS.map(d => <option key={d} value={d}>{d}</option>)}
-        </select>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+      {/* Сводка ошибок при отправке: «Исправьте N полей» */}
+      {errorCount > 0 && (
+        <p className="form-summary" role="alert">
+          Исправьте {errorCount} {errorCount === 1 ? 'поле' : errorCount < 5 ? 'поля' : 'полей'} и отправьте форму снова.
+        </p>
+      )}
+      {submitError && <p style={{ color: 'var(--terracotta)', fontSize: '0.9rem' }}>{submitError}</p>}
+
+      <form onSubmit={handleSubmit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <Field name="title" label="Заголовок *">
+          <input
+            placeholder="2-комн. квартира в центре"
+            value={form.title}
+            aria-invalid={!!errors.title}
+            onChange={e => setField('title', e.target.value)}
+            onBlur={() => setErrors(er => ({ ...er, title: validateField('title', form.title) }))}
+            style={fieldStyle('title')}
+          />
+        </Field>
+
+        <Field name="description" label="Описание *">
+          <textarea
+            placeholder="Расскажите о жильё: состояние, удобства, рядом с метро…"
+            value={form.description}
+            aria-invalid={!!errors.description}
+            onChange={e => setField('description', e.target.value)}
+            onBlur={() => setErrors(er => ({ ...er, description: validateField('description', form.description) }))}
+            style={{ ...fieldStyle('description'), minHeight: '100px' }}
+          />
+          <span className={`field-counter ${descriptionLen < DESCRIPTION_MIN && descriptionLen > 0 ? 'field-counter--error' : ''}`}>
+            {descriptionLen}/{DESCRIPTION_MIN}+ символов
+          </span>
+        </Field>
+
+        <Field name="price" label="Цена (₸/мес) *">
+          <input
+            type="number"
+            placeholder="180000"
+            value={form.price}
+            aria-invalid={!!errors.price}
+            onChange={e => setField('price', e.target.value)}
+            onBlur={() => setErrors(er => ({ ...er, price: validateField('price', form.price) }))}
+            style={fieldStyle('price')}
+          />
+        </Field>
+
+        <Field name="district" label="Район *">
+          <select value={form.district} onChange={e => setField('district', e.target.value)} style={fieldStyle('district')}>
+            {DISTRICTS.map(d => <option key={d} value={d}>{d}</option>)}
+          </select>
+        </Field>
+
+        <Field name="address" label="Адрес *">
           <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <input placeholder="Адрес (ул. Абая 1)" value={form.address}
+            <input
+              placeholder="ул. Абая 1"
+              value={form.address}
+              aria-invalid={!!errors.address}
               onChange={e => {
-                setForm({ ...form, address: e.target.value });
+                setField('address', e.target.value);
                 setAddressStatus('idle');
               }}
-              style={{ ...fieldStyle, flex: 1 }} />
+              onBlur={() => setErrors(er => ({ ...er, address: validateField('address', form.address) }))}
+              style={{ ...fieldStyle('address'), flex: 1 }}
+            />
             <button type="button" onClick={validateAddress}
               disabled={addressStatus === 'checking'}
               style={{
@@ -134,7 +260,7 @@ export const CreateListing = () => {
               ❌ Адрес не найден — уточните название улицы
             </span>
           )}
-        </div>
+        </Field>
 
         <button type="button" onClick={() => setShowMap(!showMap)} style={{
           padding: '0.6rem', borderRadius: '8px',
@@ -158,33 +284,50 @@ export const CreateListing = () => {
           </p>
         )}
 
-        <input type="number" placeholder="Кол-во комнат" value={form.rooms}
-          onChange={e => setForm({ ...form, rooms: e.target.value })} style={fieldStyle} />
-        <input type="number" placeholder="Этаж" value={form.floor}
-          onChange={e => setForm({ ...form, floor: e.target.value })} style={fieldStyle} />
+        <Field name="rooms" label="Количество комнат *">
+          <input
+            type="number"
+            placeholder="2"
+            value={form.rooms}
+            aria-invalid={!!errors.rooms}
+            onChange={e => setField('rooms', e.target.value)}
+            onBlur={() => setErrors(er => ({ ...er, rooms: validateField('rooms', form.rooms) }))}
+            style={fieldStyle('rooms')}
+          />
+        </Field>
+
+        <Field name="floor" label="Этаж">
+          <input type="number" placeholder="3" value={form.floor}
+            onChange={e => setField('floor', e.target.value)} style={fieldStyle('floor')} />
+        </Field>
+
         <label style={{ fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <input type="checkbox" checked={form.has_furniture}
-            onChange={e => setForm({ ...form, has_furniture: e.target.checked })} /> Есть мебель
+            onChange={e => setField('has_furniture', e.target.checked)} /> Есть мебель
         </label>
         <label style={{ fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <input type="checkbox" checked={form.has_wifi}
-            onChange={e => setForm({ ...form, has_wifi: e.target.checked })} /> Есть Wi-Fi
+            onChange={e => setField('has_wifi', e.target.checked)} /> Есть Wi-Fi
         </label>
         <label style={{ fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <input type="checkbox" checked={form.has_washer}
-            onChange={e => setForm({ ...form, has_washer: e.target.checked })} /> Есть бытовая техника
+            onChange={e => setField('has_washer', e.target.checked)} /> Есть бытовая техника
         </label>
 
         <PhotoUploader photos={photos} onChange={setPhotos} />
 
-        <button type="submit" style={{
-          padding: '0.75rem', borderRadius: '8px',
-          background: 'var(--terracotta)', color: '#fff',
-          border: 'none', cursor: 'pointer', fontWeight: 600,
-          fontFamily: 'var(--font-body)',
-        }}>
-          Опубликовать
-        </button>
+        {/* Липкая кнопка на мобильном — доступна без скролла */}
+        <div className="sticky-submit">
+          <button type="submit" style={{
+            width: '100%',
+            padding: '0.75rem', borderRadius: '8px',
+            background: 'var(--terracotta)', color: '#fff',
+            border: 'none', cursor: 'pointer', fontWeight: 600,
+            fontFamily: 'var(--font-body)',
+          }}>
+            Опубликовать
+          </button>
+        </div>
       </form>
     </div>
   );
