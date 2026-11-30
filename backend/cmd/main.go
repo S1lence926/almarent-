@@ -24,6 +24,10 @@ func main() {
 	}
 	defer database.Close()
 
+	if err := mydb.Migrate(database, "migrations/003_trust_stay.sql"); err != nil {
+		log.Fatal("migration 003_trust_stay:", err)
+	}
+
 	// Redis опционален: без него сервер работает (кэширование не подключено)
 	rdb, err := myredis.Connect(cfg.RedisURL)
 	if err != nil {
