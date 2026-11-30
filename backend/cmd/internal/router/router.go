@@ -17,6 +17,10 @@ import (
 func Setup(db *sqlx.DB, rdb *redis.Client, cfg *config.Config) *gin.Engine {
 	r := gin.Default()
 
+	r.GET("/api/version", func(c *gin.Context) {
+		c.JSON(200, gin.H{"trustStay": "971f346-auto-schema"})
+	})
+
 	r.Use(func(c *gin.Context) {
 		origin := c.Request.Header.Get("Origin")
 		if origin == "http://localhost:5173" ||
