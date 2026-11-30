@@ -22,7 +22,9 @@ export const attachPhotoToListing = async (
   isMain: boolean,
   token: string
 ) => {
-  await fetch(`${import.meta.env.VITE_API_URL}/listings/${listingId}/photos`, {
+  const api = import.meta.env.VITE_API_URL ||
+    (import.meta.env.DEV ? 'http://localhost:8080/api' : 'https://almarent-backend.onrender.com/api');
+  await fetch(`${api}/listings/${listingId}/photos`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
