@@ -34,15 +34,16 @@ func EnsureTrustStay(db *sqlx.DB) error {
 	statements := []string{
 		`CREATE TABLE IF NOT EXISTS bookings (
 			id TEXT PRIMARY KEY,
-			listing_id TEXT NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
-			guest_id TEXT NOT NULL REFERENCES users(id),
-			host_id TEXT NOT NULL REFERENCES users(id),
+			listing_id UUID NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+			guest_id UUID NOT NULL REFERENCES users(id),
+			host_id UUID NOT NULL REFERENCES users(id),
 			date_from DATE NOT NULL,
 			date_to DATE NOT NULL,
 			total NUMERIC(12,2) NOT NULL,
 			deposit NUMERIC(12,2) NOT NULL DEFAULT 0,
 			status VARCHAR(20) NOT NULL DEFAULT 'pending',
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			CONSTRAINT bookings_status_check CHECK (status IN ('pending','held','active','checked_out','completed','cancelled','disputed')),
 			CONSTRAINT bookings_dates_check CHECK (date_to > date_from)
 		)`,
 		`CREATE TABLE IF NOT EXISTS booking_events (
@@ -52,7 +53,8 @@ func EnsureTrustStay(db *sqlx.DB) error {
 		)`,
 		`CREATE TABLE IF NOT EXISTS inspections (
 			id TEXT PRIMARY KEY, booking_id TEXT NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
-			type VARCHAR(20) NOT NULL, author_id TEXT NOT NULL REFERENCES users(id),
+			type VARCHAR(20) NOT NULL CHECK (type IN ('checkin','checkout')),
+			author_id UUID NOT NULL REFERENCES users(id),
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)`,
 		`CREATE TABLE IF NOT EXISTS inspection_photos (
@@ -62,15 +64,15 @@ func EnsureTrustStay(db *sqlx.DB) error {
 		)`,
 		`CREATE TABLE IF NOT EXISTS disputes (
 			id TEXT PRIMARY KEY, booking_id TEXT NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
-			opened_by TEXT NOT NULL REFERENCES users(id), reason TEXT NOT NULL,
+			opened_by UUID NOT NULL REFERENCES users(id), reason TEXT NOT NULL,
 			amount_claimed NUMERIC(12,2) NOT NULL, status VARCHAR(20) NOT NULL DEFAULT 'open',
-			resolution TEXT, resolved_by TEXT REFERENCES users(id),
+			resolution TEXT, resolved_by UUID REFERENCES users(id),
 			photo_ids TEXT[] NOT NULL DEFAULT '{}', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)`,
 		`CREATE TABLE IF NOT EXISTS reviews (
 			id TEXT PRIMARY KEY, booking_id TEXT NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
-			author_id TEXT NOT NULL REFERENCES users(id), target_id TEXT NOT NULL REFERENCES users(id),
-			rating INTEGER NOT NULL, text TEXT NOT NULL DEFAULT '',
+			author_id UUID NOT NULL REFERENCES users(id), target_id UUID NOT NULL REFERENCES users(id),
+			rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5), text TEXT NOT NULL DEFAULT '',
 			is_published BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			UNIQUE (booking_id, author_id)
 		)`,
