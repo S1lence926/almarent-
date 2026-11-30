@@ -5,6 +5,7 @@ import { startChat } from '../api/chat';
 import type { Listing } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { ListingMap } from '../components/ListingMap';
+import { createBooking } from '../api/bookings';
 
 export const ListingDetail = () => {
   const { id } = useParams();
@@ -13,6 +14,9 @@ export const ListingDetail = () => {
   const [listing, setListing] = useState<Listing | null>(null);
   const [error, setError] = useState('');
   const [activePhoto, setActivePhoto] = useState(0);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [bookingError, setBookingError] = useState('');
 
   useEffect(() => {
     if (id) getListing(id).then(data => {
@@ -29,6 +33,32 @@ export const ListingDetail = () => {
       navigate(`/chats/${chat.id}`);
     } catch {
       setError('Не удалось начать чат');
+    }
+  };
+
+  const handleBooking = async () => {
+    if (!isAuthenticated || !token) { navigate('/login'); return; }
+    if (!listing) return;
+    if (!dateFrom || !dateTo) {
+      setBookingError('Укажите даты заезда и выезда');
+      return;
+    }
+    if (dateTo <= dateFrom) {
+      setBookingError('Дата выезда должна быть позже даты заезда');
+      return;
+    }
+    try {
+      setBookingError('');
+      const booking = await createBooking({
+        listing_id: listing.id,
+        date_from: dateFrom,
+        date_to: dateTo,
+        total: listing.price,
+        deposit: Math.round(listing.price * 0.2),
+      }, token);
+      navigate(`/bookings/${booking.id}`);
+    } catch (e: any) {
+      setBookingError(e.message || 'Не удалось создать бронь');
     }
   };
 
@@ -144,6 +174,37 @@ export const ListingDetail = () => {
           <p style={{ color: 'var(--ink-soft)', fontSize: '0.85rem', margin: '0 0 1.5rem' }}>в месяц</p>
 
           {error && <p style={{ color: 'var(--terracotta)', fontSize: '0.85rem' }}>{error}</p>}
+          {bookingError && <p style={{ color: 'var(--terracotta)', fontSize: '0.85rem' }}>{bookingError}</p>}
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '0.75rem' }}>
+            <label style={{ fontSize: '0.8rem', color: 'var(--ink-soft)' }}>
+              Заезд
+              <input type="date" value={dateFrom} min={new Date().toISOString().slice(0, 10)}
+                onChange={e => setDateFrom(e.target.value)}
+                style={{ width: '100%', marginTop: '0.35rem', padding: '0.55rem', borderRadius: '8px', border: '1px solid var(--border)' }} />
+            </label>
+            <label style={{ fontSize: '0.8rem', color: 'var(--ink-soft)' }}>
+              Выезд
+              <input type="date" value={dateTo} min={dateFrom || new Date().toISOString().slice(0, 10)}
+                onChange={e => setDateTo(e.target.value)}
+                style={{ width: '100%', marginTop: '0.35rem', padding: '0.55rem', borderRadius: '8px', border: '1px solid var(--border)' }} />
+            </label>
+          </div>
+
+          <button onClick={handleBooking} style={{
+            width: '100%',
+            padding: '0.85rem',
+            borderRadius: '10px',
+            background: 'var(--pine)',
+            color: '#fff',
+            border: 'none',
+            cursor: 'pointer',
+            fontWeight: 600,
+            fontSize: '0.95rem',
+            marginBottom: '0.6rem',
+          }}>
+            Забронировать
+          </button>
 
           <button onClick={handleContact} style={{
             width: '100%',
