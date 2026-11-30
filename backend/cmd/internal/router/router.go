@@ -25,7 +25,7 @@ func Setup(db *sqlx.DB, rdb *redis.Client, cfg *config.Config) *gin.Engine {
 			c.Writer.Header().Set("Access-Control-Allow-Origin", origin)
 		}
 		c.Writer.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		c.Writer.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+		c.Writer.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-User-Id")
 		c.Writer.Header().Set("Access-Control-Allow-Credentials", "true")
 		if c.Request.Method == "OPTIONS" {
 			c.AbortWithStatus(204)
@@ -41,12 +41,14 @@ func Setup(db *sqlx.DB, rdb *redis.Client, cfg *config.Config) *gin.Engine {
 	photoRepo := repository.NewPhotoRepo(db)
 	chatRepo := repository.NewChatRepo(db)
 	favoriteRepo := repository.NewFavoriteRepo(db)
+	bookingRepo := repository.NewBookingRepo(db)
 
 	authHandler := handlers.NewAuthHandler(userRepo, cfg.JWTSecret)
 	listingHandler := handlers.NewListingHandler(listingRepo)
 	photoHandler := handlers.NewPhotoHandler(photoRepo)
 	chatHandler := handlers.NewChatHandler(chatRepo, listingRepo)
 	favoriteHandler := handlers.NewFavoriteHandler(favoriteRepo, listingRepo)
+	bookingHandler := handlers.NewBookingHandler(bookingRepo)
 
 	authMW := middleware.Auth(cfg.JWTSecret)
 	// Брутфорс-защита: 10 попыток логина в минуту с одного IP
@@ -84,6 +86,16 @@ func Setup(db *sqlx.DB, rdb *redis.Client, cfg *config.Config) *gin.Engine {
 		api.GET("/chats", authMW, chatHandler.GetMyChats)
 		api.GET("/chats/:id/messages", authMW, chatHandler.GetMessages)
 		api.POST("/chats/:id/messages", authMW, chatHandler.SendMessage)
+
+		api.POST("/bookings", authMW, bookingHandler.Create)
+		api.GET("/bookings/:id", authMW, bookingHandler.Get)
+		api.POST("/bookings/:id/actions/:action", authMW, bookingHandler.Action)
+		api.POST("/bookings/:id/inspections", authMW, bookingHandler.Inspection)
+		api.GET("/bookings/:id/compare", authMW, bookingHandler.Compare)
+		api.POST("/bookings/:id/disputes", authMW, bookingHandler.Dispute)
+		api.POST("/disputes/:id/resolve", authMW, bookingHandler.ResolveDispute)
+		api.POST("/bookings/:id/reviews", authMW, bookingHandler.Review)
+		api.GET("/bookings/:id/events", authMW, bookingHandler.Events)
 	}
 
 	_ = rdb // кэш на базе Redis будет подключён позже

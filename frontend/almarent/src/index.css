@@ -1,5 +1,24 @@
 @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap');
 
+.trust-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 1rem 0; }
+.trust-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.25rem; margin-bottom: 1rem; }
+.trust-card h2 { margin-bottom: 1rem; }
+.trust-card input, .trust-card textarea, .trust-card select { width: 100%; margin-bottom: 0.65rem; border: 1px solid var(--border); border-radius: 8px; padding: 0.65rem; background: var(--surface); color: var(--ink); }
+.trust-card textarea { min-height: 90px; resize: vertical; }
+.trust-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+.status-pill { display: inline-block; background: var(--terracotta-soft); color: var(--terracotta-dark); border-radius: 999px; padding: 0.35rem 0.8rem; font-weight: 700; }
+.trust-message { background: var(--pine-light); color: var(--pine); padding: 0.75rem 1rem; border-radius: 8px; }
+.room-field { display: grid; grid-template-columns: 100px 1fr; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
+.room-field input { margin: 0 !important; }
+.compare-grid { display: grid; gap: 0.75rem; }
+.room-compare { border: 1px solid var(--border); border-radius: 10px; padding: 0.75rem; }
+.room-compare.missing { border-color: var(--terracotta); background: var(--terracotta-soft); }
+.compare-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-top: 0.5rem; }
+.compare-columns img { width: 100%; height: 180px; object-fit: cover; border-radius: 8px; }
+.compare-columns span { min-height: 180px; display: grid; place-items: center; color: var(--ink-soft); background: var(--bg); border-radius: 8px; }
+.timeline-item { display: flex; justify-content: space-between; gap: 1rem; border-left: 3px solid var(--terracotta); padding: 0.55rem 0.75rem; margin: 0.5rem 0; background: var(--bg); }
+@media (max-width: 768px) { .trust-grid, .compare-columns { grid-template-columns: 1fr; } .timeline-item { flex-direction: column; } }
+
 * {
   box-sizing: border-box;
 }
