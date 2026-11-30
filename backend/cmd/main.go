@@ -24,8 +24,8 @@ func main() {
 	}
 	defer database.Close()
 
-	if err := mydb.Migrate(database, "migrations/003_trust_stay.sql"); err != nil {
-		log.Fatal("migration 003_trust_stay:", err)
+	if err := mydb.EnsureTrustStay(database); err != nil {
+		log.Fatal("Trust & Stay schema:", err)
 	}
 
 	// Redis опционален: без него сервер работает (кэширование не подключено)
