@@ -10,7 +10,7 @@ export const ListingCard = ({ listing }: { listing: Listing }) => {
 
   useEffect(() => {
     if (isAuthenticated && token) {
-      checkFavorite(listing.id, token).then(setIsFav).catch(() => {});
+      checkFavorite(listing.id, token).then(result => setIsFav(result.is_favorite)).catch(() => {});
     }
   }, [listing.id, token, isAuthenticated]);
 
