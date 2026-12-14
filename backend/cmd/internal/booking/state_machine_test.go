@@ -5,7 +5,7 @@ import "testing"
 func TestSuccessfulTransitions(t *testing.T) {
 	tests := []struct {
 		action, role, from, want string
-		hasInspection bool
+		hasInspection            bool
 	}{
 		{"hold", "tenant", "pending", "held", false},
 		{"cancel", "tenant", "pending", "cancelled", false},
@@ -26,7 +26,7 @@ func TestSuccessfulTransitions(t *testing.T) {
 func TestForbiddenTransitions(t *testing.T) {
 	tests := []struct {
 		action, role, from string
-		inspection bool
+		inspection         bool
 	}{
 		{"hold", "tenant", "held", false},
 		{"checkin", "landlord", "held", true},

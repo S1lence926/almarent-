@@ -30,6 +30,73 @@ func Migrate(db *sqlx.DB, paths ...string) error {
 	return nil
 }
 
+// EnsureSchema приводит существующую базу к ожидаемой схеме.
+// Это страховка для деплоя: миграции остаются отдельными файлами,
+// но сервер не падает, если на проде не выполнили 002/004/005.
+func EnsureSchema(db *sqlx.DB) error {
+	statements := []string{
+		`CREATE EXTENSION IF NOT EXISTS pgcrypto`,
+		`CREATE EXTENSION IF NOT EXISTS btree_gist`,
+		`ALTER TYPE user_role ADD VALUE IF NOT EXISTS 'moderator'`,
+		`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_premium BOOLEAN NOT NULL DEFAULT FALSE`,
+		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'active'`,
+		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION`,
+		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION`,
+		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS city VARCHAR(100)`,
+		`UPDATE listings SET status = 'archived' WHERE is_active = FALSE AND status = 'active'`,
+		`UPDATE listings SET city = 'Алматы' WHERE city IS NULL OR BTRIM(city) = ''`,
+		`ALTER TABLE listings ALTER COLUMN city SET DEFAULT 'Алматы'`,
+		`ALTER TABLE listings ALTER COLUMN city SET NOT NULL`,
+	}
+	for _, statement := range statements {
+		if _, err := db.Exec(statement); err != nil {
+			return err
+		}
+	}
+
+	constraints := []string{
+		`DO $$ BEGIN
+			IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'listings_status_check' AND conrelid = 'listings'::regclass) THEN
+				ALTER TABLE listings ADD CONSTRAINT listings_status_check CHECK (status IN ('active', 'archived', 'deleted'));
+			END IF;
+		END $$`,
+		`DO $$ BEGIN
+			IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'listings_price_check' AND conrelid = 'listings'::regclass) THEN
+				ALTER TABLE listings ADD CONSTRAINT listings_price_check CHECK (price > 0);
+			END IF;
+		END $$`,
+		`DO $$ BEGIN
+			IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'listings_city_not_empty' AND conrelid = 'listings'::regclass) THEN
+				ALTER TABLE listings ADD CONSTRAINT listings_city_not_empty CHECK (BTRIM(city) <> '');
+			END IF;
+		END $$`,
+		`CREATE INDEX IF NOT EXISTS idx_listings_status        ON listings(status)`,
+		`CREATE INDEX IF NOT EXISTS idx_listings_city          ON listings(city)`,
+		`CREATE INDEX IF NOT EXISTS idx_listings_city_price    ON listings(city, price)`,
+		`CREATE INDEX IF NOT EXISTS idx_listings_city_status   ON listings(city, status)`,
+		`CREATE INDEX IF NOT EXISTS idx_listings_owner         ON listings(owner_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_listings_district      ON listings(district)`,
+		`CREATE INDEX IF NOT EXISTS idx_listings_price         ON listings(price)`,
+		`CREATE INDEX IF NOT EXISTS idx_photos_listing         ON listing_photos(listing_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_favorites_user         ON favorites(user_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_chats_tenant           ON chats(tenant_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_chats_landlord         ON chats(landlord_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_chats_listing          ON chats(listing_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_messages_chat          ON messages(chat_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_users_email            ON users(email)`,
+	}
+	for _, statement := range constraints {
+		if _, err := db.Exec(statement); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// EnsureTrustStay создаёт таблицы Trust & Stay и ограничения бронирования.
+// Ограничение пересечения дат добавляется best-effort: если в базе уже есть
+// конфликтующие брони, сервер продолжит работу, а приложение всё равно
+// проверяет пересечения под advisory-lock.
 func EnsureTrustStay(db *sqlx.DB) error {
 	statements := []string{
 		`CREATE TABLE IF NOT EXISTS bookings (
@@ -42,10 +109,12 @@ func EnsureTrustStay(db *sqlx.DB) error {
 			total NUMERIC(12,2) NOT NULL,
 			deposit NUMERIC(12,2) NOT NULL DEFAULT 0,
 			status VARCHAR(20) NOT NULL DEFAULT 'pending',
+			cancelled_at TIMESTAMPTZ,
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			CONSTRAINT bookings_status_check CHECK (status IN ('pending','held','active','checked_out','completed','cancelled','disputed')),
 			CONSTRAINT bookings_dates_check CHECK (date_to > date_from)
 		)`,
+		`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ`,
 		`CREATE TABLE IF NOT EXISTS booking_events (
 			id TEXT PRIMARY KEY, booking_id TEXT NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
 			from_status VARCHAR(20) NOT NULL, to_status VARCHAR(20) NOT NULL,
@@ -77,8 +146,29 @@ func EnsureTrustStay(db *sqlx.DB) error {
 			UNIQUE (booking_id, author_id)
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_bookings_listing_dates ON bookings(listing_id, date_from, date_to)`,
+		`CREATE INDEX IF NOT EXISTS idx_bookings_guest  ON bookings(guest_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bookings_host   ON bookings(host_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bookings_status ON bookings(status)`,
 		`CREATE INDEX IF NOT EXISTS idx_booking_events_booking ON booking_events(booking_id, created_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_inspections_booking ON inspections(booking_id, type)`,
+		`CREATE INDEX IF NOT EXISTS idx_disputes_booking ON disputes(booking_id, status)`,
+		`CREATE INDEX IF NOT EXISTS idx_reviews_booking ON reviews(booking_id)`,
+		`DO $$ BEGIN
+			IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'bookings_guest_is_not_host' AND conrelid = 'bookings'::regclass) THEN
+				ALTER TABLE bookings ADD CONSTRAINT bookings_guest_is_not_host CHECK (guest_id <> host_id);
+			END IF;
+		END $$`,
+		`DO $$ BEGIN
+			IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'bookings_no_overlap' AND conrelid = 'bookings'::regclass) THEN
+				BEGIN
+					ALTER TABLE bookings ADD CONSTRAINT bookings_no_overlap
+						EXCLUDE USING gist (listing_id WITH =, daterange(date_from, date_to, '[)') WITH &&)
+						WHERE (status <> 'cancelled');
+				EXCEPTION WHEN others THEN
+					RAISE WARNING 'bookings_no_overlap не создан: %', SQLERRM;
+				END;
+			END IF;
+		END $$`,
 	}
 	for _, statement := range statements {
 		if _, err := db.Exec(statement); err != nil {

@@ -1,241 +1,392 @@
-import { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { getListing } from '../api/listings';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { getAvailability, getListing } from '../api/listings';
+import { createBooking } from '../api/bookings';
 import { startChat } from '../api/chat';
-import type { Listing } from '../types';
+import { addFavorite, checkFavorite, removeFavorite } from '../api/favorites';
+import type { BusyRange, Listing } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { ListingMap } from '../components/ListingMap';
-import { createBooking } from '../api/bookings';
+import { formatDate, formatPrice, nightsBetween, quote, rangesOverlap, roomsLabel, todayISO } from '../utils/format';
 
 export const ListingDetail = () => {
-  const { id } = useParams();
+  const { id = '' } = useParams();
   const navigate = useNavigate();
-  const { token, isAuthenticated } = useAuth();
+  const { token, user, isAuthenticated } = useAuth();
+
   const [listing, setListing] = useState<Listing | null>(null);
-  const [error, setError] = useState('');
+  const [busy, setBusy] = useState<BusyRange[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+
   const [activePhoto, setActivePhoto] = useState(0);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [bookingError, setBookingError] = useState('');
+  const [bookingBusy, setBookingBusy] = useState(false);
+
+  const [isFavorite, setIsFavorite] = useState(false);
+  const [favoriteBusy, setFavoriteBusy] = useState(false);
 
   useEffect(() => {
-    if (id) getListing(id).then(data => {
-      setListing(data);
-      setActivePhoto(0);
-    });
+    let cancelled = false;
+    setLoading(true);
+    setLoadError('');
+
+    Promise.all([getListing(id), getAvailability(id).catch(() => ({ busy: [] as BusyRange[] }))])
+      .then(([data, availability]) => {
+        if (cancelled) return;
+        setListing(data);
+        setBusy(Array.isArray(availability.busy) ? availability.busy : []);
+        setActivePhoto(0);
+      })
+      .catch(error => {
+        if (cancelled) return;
+        setListing(null);
+        setLoadError(error instanceof Error ? error.message : 'Не удалось загрузить объявление.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [id]);
 
+  useEffect(() => {
+    if (!token || !listing) {
+      setIsFavorite(false);
+      return;
+    }
+    let cancelled = false;
+    checkFavorite(listing.id, token)
+      .then(result => {
+        if (!cancelled) setIsFavorite(result.is_favorite);
+      })
+      .catch(() => {
+        if (!cancelled) setIsFavorite(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [listing, token]);
+
+  const nights = useMemo(() => nightsBetween(dateFrom, dateTo), [dateFrom, dateTo]);
+  const price = useMemo(
+    () => (listing ? quote(listing.price, nights) : { total: 0, deposit: 0 }),
+    [listing, nights],
+  );
+
+  const conflict = useMemo(
+    () => (dateFrom && dateTo ? busy.find(range => rangesOverlap(dateFrom, dateTo, range.from, range.to)) : undefined),
+    [busy, dateFrom, dateTo],
+  );
+
+  const isOwner = Boolean(user && listing && user.id === listing.owner_id);
+
+  const handleBooking = async () => {
+    if (!isAuthenticated || !token) {
+      navigate('/login', { state: { from: `/listings/${id}` } });
+      return;
+    }
+    if (!listing) return;
+    if (!dateFrom || !dateTo) {
+      setBookingError('Укажите даты заезда и выезда.');
+      return;
+    }
+    if (dateFrom < todayISO()) {
+      setBookingError('Дата заезда не может быть в прошлом.');
+      return;
+    }
+    if (nights <= 0) {
+      setBookingError('Дата выезда должна быть позже даты заезда.');
+      return;
+    }
+    if (conflict) {
+      setBookingError(`Выбранные даты пересекаются с занятым периодом ${formatDate(conflict.from)} — ${formatDate(conflict.to)}.`);
+      return;
+    }
+
+    setBookingBusy(true);
+    setBookingError('');
+    try {
+      const booking = await createBooking(
+        { listing_id: listing.id, date_from: dateFrom, date_to: dateTo },
+        token,
+      );
+      navigate(`/bookings/${booking.id}`);
+    } catch (error) {
+      setBookingError(error instanceof Error ? error.message : 'Не удалось создать бронь.');
+    } finally {
+      setBookingBusy(false);
+    }
+  };
+
   const handleContact = async () => {
-    if (!isAuthenticated || !token) { navigate('/login'); return; }
+    if (!isAuthenticated || !token) {
+      navigate('/login', { state: { from: `/listings/${id}` } });
+      return;
+    }
     if (!listing) return;
     try {
       const chat = await startChat(listing.id, token);
       navigate(`/chats/${chat.id}`);
-    } catch {
-      setError('Не удалось начать чат');
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Не удалось начать чат.');
     }
   };
 
-  const handleBooking = async () => {
-    if (!isAuthenticated || !token) { navigate('/login'); return; }
-    if (!listing) return;
-    if (!dateFrom || !dateTo) {
-      setBookingError('Укажите даты заезда и выезда');
-      return;
-    }
-    if (dateTo <= dateFrom) {
-      setBookingError('Дата выезда должна быть позже даты заезда');
-      return;
-    }
+  const toggleFavorite = async () => {
+    if (!token || !listing || favoriteBusy) return;
+    setFavoriteBusy(true);
     try {
-      setBookingError('');
-      const booking = await createBooking({
-        listing_id: listing.id,
-        date_from: dateFrom,
-        date_to: dateTo,
-        total: listing.price,
-        deposit: Math.round(listing.price * 0.2),
-      }, token);
-      navigate(`/bookings/${booking.id}`);
-    } catch (e: any) {
-      setBookingError(e.message || 'Не удалось создать бронь');
+      if (isFavorite) {
+        await removeFavorite(listing.id, token);
+        setIsFavorite(false);
+      } else {
+        await addFavorite(listing.id, token);
+        setIsFavorite(true);
+      }
+    } catch {
+      // Тихо игнорируем: карточка просто сохранит прежнее состояние.
+    } finally {
+      setFavoriteBusy(false);
     }
   };
 
-  if (!listing) return <p style={{ padding: '2rem', color: 'var(--ink-soft)' }}>Загрузка...</p>;
+  if (loading) {
+    return (
+      <div className="detail">
+        <div className="skeleton-img" style={{ aspectRatio: '16 / 9', maxHeight: 500 }} />
+        <div className="stack" style={{ marginTop: '1.5rem' }}>
+          <div className="skeleton-line skeleton-line--title" />
+          <div className="skeleton-line" style={{ width: '40%' }} />
+          <div className="skeleton-line" style={{ width: '70%' }} />
+        </div>
+      </div>
+    );
+  }
+
+  if (!listing || loadError) {
+    return (
+      <div className="detail">
+        <div className="empty-state">
+          <div className="empty-state-icon" aria-hidden="true">⌕</div>
+          <div className="empty-state-title">Объявление недоступно</div>
+          <p className="empty-state-text">{loadError || 'Возможно, его сняли с публикации или ссылка устарела.'}</p>
+          <Link to="/" className="btn btn-primary">Вернуться в каталог</Link>
+        </div>
+      </div>
+    );
+  }
 
   const amenities = [
-    listing.has_furniture && 'Мебель',
-    listing.has_wifi && 'Wi-Fi',
-    listing.has_washer && 'Бытовая техника',
-  ].filter(Boolean);
+    listing.has_furniture && { icon: '🛋', label: 'Мебель' },
+    listing.has_wifi && { icon: '📶', label: 'Wi-Fi' },
+    listing.has_washer && { icon: '🧺', label: 'Бытовая техника' },
+  ].filter((item): item is { icon: string; label: string } => Boolean(item));
 
   return (
-    <div style={{ maxWidth: '900px', margin: '2rem auto', padding: '1.5rem 2rem' }}>
+    <div className="detail">
+      <nav className="detail-crumbs" aria-label="Хлебные крошки">
+        <Link to="/">Каталог</Link>
+        <span>→</span>
+        <Link to={`/?city=${encodeURIComponent(listing.city)}`}>{listing.city}</Link>
+        <span>→</span>
+        <span>{listing.district}</span>
+      </nav>
 
-      {/* Галерея */}
-      {listing.photos && listing.photos.length > 0 ? (
-        <div style={{ marginBottom: '2rem' }}>
-          <div style={{ borderRadius: '14px', overflow: 'hidden', height: '400px', background: 'var(--pine-light)', marginBottom: '0.75rem' }}>
-            <img src={listing.photos[activePhoto]} alt={listing.title}
-              style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-          </div>
-          {listing.photos.length > 1 && (
-            <div style={{ display: 'flex', gap: '0.5rem', overflowX: 'auto' }}>
-              {listing.photos.map((photo, i) => (
-                <img key={i} src={photo} alt={`Фото ${i + 1}`}
-                  onClick={() => setActivePhoto(i)}
-                  style={{
-                    width: '80px', height: '60px', objectFit: 'cover',
-                    borderRadius: '8px', cursor: 'pointer', flexShrink: 0,
-                    border: i === activePhoto ? '2px solid var(--terracotta)' : '2px solid transparent',
-                    opacity: i === activePhoto ? 1 : 0.7,
-                    transition: 'opacity 0.15s, border 0.15s',
-                  }} />
-              ))}
+      <div className="gallery">
+        {listing.photos.length > 0 ? (
+          <>
+            <div className="gallery-main">
+              <img src={listing.photos[activePhoto]} alt={`${listing.title} — фото ${activePhoto + 1}`} />
+              {listing.status !== 'active' && <span className="listing-badge">Снято с публикации</span>}
             </div>
-          )}
-        </div>
-      ) : (
-        <div style={{ height: '300px', background: 'var(--pine-light)', borderRadius: '14px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '2rem' }}>
-          <span style={{ color: 'var(--pine)', fontFamily: 'var(--font-display)', fontSize: '1.2rem' }}>AlmaRent</span>
-        </div>
-      )}
+            {listing.photos.length > 1 && (
+              <div className="gallery-thumbs" role="list">
+                {listing.photos.map((photo, index) => (
+                  <button
+                    key={photo}
+                    type="button"
+                    role="listitem"
+                    className={`gallery-thumb${index === activePhoto ? ' is-active' : ''}`}
+                    onClick={() => setActivePhoto(index)}
+                    aria-label={`Показать фото ${index + 1}`}
+                    aria-pressed={index === activePhoto}
+                  >
+                    <img src={photo} alt="" loading="lazy" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="gallery-main">
+            <div className="gallery-placeholder">AlmaRent · {listing.city}</div>
+          </div>
+        )}
+      </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 300px', gap: '2rem', alignItems: 'start' }}>
-
-        {/* Основная информация */}
+      <div className="detail-grid">
         <div>
-          <div style={{ marginBottom: '0.5rem' }}>
-            <span style={{
-              background: 'rgba(28,25,23,0.08)', padding: '4px 10px',
-              borderRadius: '999px', fontSize: '0.8rem', fontWeight: 500,
-            }}>
-              {listing.district}
-            </span>
+          <header className="detail-head">
+            <span className="eyebrow">{listing.city} · {listing.district}</span>
+            <h1 className="detail-title">{listing.title}</h1>
+            <p className="detail-address">📍 {listing.address}</p>
+          </header>
+
+          <div className="detail-section">
+            <h3>О жилье</h3>
+            <p className="lead">{listing.description || 'Арендодатель пока не добавил описание.'}</p>
           </div>
-          <h1 style={{ fontSize: '1.8rem', margin: '0.5rem 0', lineHeight: 1.2 }}>{listing.title}</h1>
-          <p style={{ color: 'var(--ink-soft)', margin: '0 0 1.5rem', fontSize: '0.95rem' }}>
-            📍 {listing.address}
-          </p>
 
-          {listing.description && (
-            <div style={{ marginBottom: '1.5rem' }}>
-              <h3 style={{ fontSize: '1rem', marginBottom: '0.5rem' }}>Описание</h3>
-              <p style={{ color: 'var(--ink-soft)', lineHeight: 1.7, margin: 0 }}>{listing.description}</p>
-            </div>
-          )}
-
-          {/* Характеристики */}
-          <div style={{ marginBottom: '1.5rem' }}>
-            <h3 style={{ fontSize: '1rem', marginBottom: '0.75rem' }}>Характеристики</h3>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
-              <CharRow label="Комнат" value={`${listing.rooms}`} />
-              {listing.floor && <CharRow label="Этаж" value={`${listing.floor}`} />}
+          <div className="detail-section">
+            <h3>Характеристики</h3>
+            <div className="spec-grid">
+              <div className="spec"><span>Комнат</span><span>{roomsLabel(listing.rooms)}</span></div>
+              <div className="spec"><span>Этаж</span><span>{listing.floor ?? '—'}</span></div>
+              <div className="spec"><span>Город</span><span>{listing.city}</span></div>
+              <div className="spec"><span>Район</span><span>{listing.district}</span></div>
             </div>
           </div>
 
           {amenities.length > 0 && (
-            <div>
-              <h3 style={{ fontSize: '1rem', marginBottom: '0.75rem' }}>Удобства</h3>
-              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                {amenities.map(a => (
-                  <span key={a as string} style={{
-                    background: 'var(--pine-light)', color: 'var(--pine)',
-                    padding: '6px 14px', borderRadius: '999px', fontSize: '0.85rem', fontWeight: 500,
-                  }}>
-                    {a}
+            <div className="detail-section">
+              <h3>Удобства</h3>
+              <div className="amenities">
+                {amenities.map(item => (
+                  <span className="amenity" key={item.label}>
+                    <span aria-hidden="true">{item.icon}</span>{item.label}
                   </span>
                 ))}
               </div>
             </div>
           )}
 
-          {/* Карта */}
-          {listing.latitude && listing.longitude && (
-            <div style={{ marginTop: '2rem' }}>
-              <ListingMap lat={listing.latitude} lng={listing.longitude} />
+          {typeof listing.latitude === 'number' && typeof listing.longitude === 'number' && (
+            <div className="detail-section">
+              <h3>Расположение</h3>
+              <ListingMap lat={listing.latitude} lng={listing.longitude} title={listing.title} />
             </div>
           )}
         </div>
 
-        {/* Боковая панель */}
-        <div style={{
-          background: 'var(--surface)',
-          border: '1px solid var(--border)',
-          borderRadius: '14px',
-          padding: '1.5rem',
-          position: 'sticky',
-          top: '80px',
-        }}>
-          <p style={{ fontFamily: 'var(--font-display)', fontSize: '2rem', fontWeight: 600, color: 'var(--terracotta-dark)', margin: '0 0 0.25rem' }}>
-            {listing.price.toLocaleString()} ₸
-          </p>
-          <p style={{ color: 'var(--ink-soft)', fontSize: '0.85rem', margin: '0 0 1.5rem' }}>в месяц</p>
-
-          {error && <p style={{ color: 'var(--terracotta)', fontSize: '0.85rem' }}>{error}</p>}
-          {bookingError && <p style={{ color: 'var(--terracotta)', fontSize: '0.85rem' }}>{bookingError}</p>}
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '0.75rem' }}>
-            <label style={{ fontSize: '0.8rem', color: 'var(--ink-soft)' }}>
-              Заезд
-              <input type="date" value={dateFrom} min={new Date().toISOString().slice(0, 10)}
-                onChange={e => setDateFrom(e.target.value)}
-                style={{ width: '100%', marginTop: '0.35rem', padding: '0.55rem', borderRadius: '8px', border: '1px solid var(--border)' }} />
-            </label>
-            <label style={{ fontSize: '0.8rem', color: 'var(--ink-soft)' }}>
-              Выезд
-              <input type="date" value={dateTo} min={dateFrom || new Date().toISOString().slice(0, 10)}
-                onChange={e => setDateTo(e.target.value)}
-                style={{ width: '100%', marginTop: '0.35rem', padding: '0.55rem', borderRadius: '8px', border: '1px solid var(--border)' }} />
-            </label>
+        <aside className="panel booking-card">
+          <div className="price-line">
+            <strong>{formatPrice(listing.price)}</strong>
+            <span>/ месяц</span>
           </div>
+          <p className="hint">Стоимость за сутки рассчитывается как цена за 30 дней.</p>
 
-          <button onClick={handleBooking} style={{
-            width: '100%',
-            padding: '0.85rem',
-            borderRadius: '10px',
-            background: 'var(--pine)',
-            color: '#fff',
-            border: 'none',
-            cursor: 'pointer',
-            fontWeight: 600,
-            fontSize: '0.95rem',
-            marginBottom: '0.6rem',
-          }}>
-            Забронировать
-          </button>
+          {isOwner ? (
+            <>
+              <div className="owner-note">Это ваше объявление. Бронировать собственное жильё нельзя.</div>
+              <Link to="/my-listings" className="btn btn-secondary btn-block">Управлять объявлением</Link>
+            </>
+          ) : listing.status !== 'active' ? (
+            <>
+              <div className="owner-note">Объявление снято с публикации — бронирование недоступно.</div>
+              <Link to="/" className="btn btn-secondary btn-block">Смотреть другие варианты</Link>
+            </>
+          ) : (
+            <>
+              <div className="date-grid">
+                <label className="field">
+                  <span className="label">Заезд</span>
+                  <input
+                    className="input"
+                    type="date"
+                    value={dateFrom}
+                    min={todayISO()}
+                    onChange={event => {
+                      setDateFrom(event.target.value);
+                      setBookingError('');
+                      if (dateTo && event.target.value >= dateTo) setDateTo('');
+                    }}
+                  />
+                </label>
+                <label className="field">
+                  <span className="label">Выезд</span>
+                  <input
+                    className="input"
+                    type="date"
+                    value={dateTo}
+                    min={dateFrom || todayISO()}
+                    onChange={event => {
+                      setDateTo(event.target.value);
+                      setBookingError('');
+                    }}
+                  />
+                </label>
+              </div>
 
-          <button onClick={handleContact} style={{
-            width: '100%',
-            padding: '0.85rem',
-            borderRadius: '10px',
-            background: 'var(--terracotta)',
-            color: '#fff',
-            border: 'none',
-            cursor: 'pointer',
-            fontWeight: 600,
-            fontSize: '0.95rem',
-            fontFamily: 'var(--font-body)',
-          }}>
-            Связаться с владельцем
-          </button>
-        </div>
+              {busy.length > 0 && (
+                <div className="busy-list" aria-label="Занятые даты">
+                  <span className="label">Уже занято</span>
+                  {busy.slice(0, 4).map(range => (
+                    <div key={`${range.from}-${range.to}`} className="busy-item">
+                      <span>{formatDate(range.from)} — {formatDate(range.to)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {nights > 0 && (
+                <div className="booking-summary">
+                  <div className="summary-row">
+                    <span>{formatPrice(listing.price / 30)} × {nights} сут.</span>
+                    <strong>{formatPrice(price.total)}</strong>
+                  </div>
+                  <div className="summary-row">
+                    <span>Залог (20%)</span>
+                    <strong>{formatPrice(price.deposit)}</strong>
+                  </div>
+                  <div className="summary-row summary-row--total">
+                    <span>Итого</span>
+                    <strong>{formatPrice(price.total)}</strong>
+                  </div>
+                </div>
+              )}
+
+              {bookingError && <p className="form-alert" role="alert">{bookingError}</p>}
+
+              <button
+                type="button"
+                className="btn btn-primary btn-block"
+                onClick={handleBooking}
+                disabled={bookingBusy || Boolean(conflict)}
+                style={{ marginTop: '0.6rem' }}
+              >
+                {bookingBusy ? <><span className="spinner" /> Оформляем…</> : 'Забронировать'}
+              </button>
+
+              <button type="button" className="btn btn-secondary btn-block" onClick={handleContact} style={{ marginTop: '0.5rem' }}>
+                Связаться с владельцем
+              </button>
+            </>
+          )}
+
+          {isAuthenticated && !isOwner && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-block btn-sm"
+              onClick={toggleFavorite}
+              disabled={favoriteBusy}
+              style={{ marginTop: '0.4rem' }}
+            >
+              {isFavorite ? '♥ В избранном' : '♡ Сохранить в избранное'}
+            </button>
+          )}
+
+          <div className="trust-points">
+            <div className="trust-point"><i>1</i>Даты проверяются на сервере — пересечения исключены</div>
+            <div className="trust-point"><i>2</i>Залог 20% возвращается после фото-акта</div>
+            <div className="trust-point"><i>3</i>Спор по залогу рассматривает модератор</div>
+          </div>
+        </aside>
       </div>
     </div>
   );
 };
-
-const CharRow = ({ label, value }: { label: string; value: string }) => (
-  <div style={{
-    padding: '0.6rem 0.9rem',
-    background: 'var(--bg)',
-    borderRadius: '8px',
-    display: 'flex',
-    justifyContent: 'space-between',
-    fontSize: '0.9rem',
-  }}>
-    <span style={{ color: 'var(--ink-soft)' }}>{label}</span>
-    <span style={{ fontWeight: 500 }}>{value}</span>
-  </div>
-);

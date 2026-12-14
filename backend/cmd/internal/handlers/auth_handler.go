@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"almarent/internal/models"
@@ -39,6 +40,13 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
+	email := strings.ToLower(strings.TrimSpace(input.Email))
+	name := strings.TrimSpace(input.Name)
+	if name == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Укажите имя"})
+		return
+	}
+
 	hash, err := bcrypt.GenerateFromPassword([]byte(input.Password), 12)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "server error"})
@@ -46,13 +54,13 @@ func (h *AuthHandler) Register(c *gin.Context) {
 	}
 
 	user, err := h.userRepo.Create(c.Request.Context(), &models.User{
-		Name:         input.Name,
-		Email:        input.Email,
+		Name:         name,
+		Email:        email,
 		PasswordHash: string(hash),
 		Role:         input.Role,
 	})
 	if err != nil {
-		c.JSON(http.StatusConflict, gin.H{"error": "email already exists"})
+		c.JSON(http.StatusConflict, gin.H{"error": "Пользователь с таким email уже зарегистрирован"})
 		return
 	}
 
@@ -70,14 +78,14 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
-	user, err := h.userRepo.FindByEmail(c.Request.Context(), input.Email)
+	user, err := h.userRepo.FindByEmail(c.Request.Context(), strings.ToLower(strings.TrimSpace(input.Email)))
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Неверный email или пароль"})
 		return
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(input.Password)); err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Неверный email или пароль"})
 		return
 	}
 

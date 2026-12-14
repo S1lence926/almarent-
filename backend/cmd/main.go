@@ -10,8 +10,8 @@ import (
 	"almarent/internal/config"
 	mydb "almarent/internal/db"
 	myredis "almarent/internal/redis"
-	"almarent/internal/router"
 	"almarent/internal/repository"
+	"almarent/internal/router"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -23,6 +23,10 @@ func main() {
 		log.Fatal("DB error:", err)
 	}
 	defer database.Close()
+
+	if err := mydb.EnsureSchema(database); err != nil {
+		log.Fatal("DB schema error:", err)
+	}
 
 	if err := mydb.EnsureTrustStay(database); err != nil {
 		log.Fatal("Trust & Stay schema:", err)

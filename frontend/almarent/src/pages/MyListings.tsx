@@ -1,82 +1,119 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getMyListings, archiveListing, restoreListing, hardDeleteListing } from '../api/listings';
+import { archiveListing, getMyListings, hardDeleteListing, restoreListing } from '../api/listings';
 import { useAuth } from '../context/AuthContext';
 import type { Listing } from '../types';
 import { EmptyState } from '../components/EmptyState';
+import { ListingSkeleton } from '../components/ListingSkeleton';
+import { formatPrice, roomsLabel } from '../utils/format';
+
+type Tab = 'active' | 'archived';
 
 export const MyListings = () => {
   const { token } = useAuth();
   const [listings, setListings] = useState<Listing[]>([]);
-  const [tab, setTab] = useState<'active' | 'archived'>('active');
+  const [tab, setTab] = useState<Tab>('active');
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [busyId, setBusyId] = useState('');
+  const [deleting, setDeleting] = useState(false);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     if (!token) return;
     setLoading(true);
-    const data = await getMyListings(token);
-    setListings(data);
-    setLoading(false);
-  };
+    setError('');
+    try {
+      const data = await getMyListings(token);
+      setListings(Array.isArray(data) ? data : []);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Не удалось загрузить объявления.');
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
 
-  useEffect(() => { load(); }, [token]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-  const handleArchive = async (id: string) => {
+  const changeStatus = async (id: string, action: 'archive' | 'restore') => {
     if (!token) return;
-    await archiveListing(id, token);
-    load();
-  };
-
-  const handleRestore = async (id: string) => {
-    if (!token) return;
-    await restoreListing(id, token);
-    load();
+    setBusyId(id);
+    setError('');
+    try {
+      if (action === 'archive') await archiveListing(id, token);
+      else await restoreListing(id, token);
+      await load();
+      setTab(action === 'archive' ? 'archived' : 'active');
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : 'Не удалось изменить статус объявления.');
+    } finally {
+      setBusyId('');
+    }
   };
 
   const handleDelete = async () => {
     if (!token || !deleteId) return;
-    await hardDeleteListing(deleteId, token);
-    setDeleteId(null);
-    load();
+    setDeleting(true);
+    setError('');
+    try {
+      await hardDeleteListing(deleteId, token);
+      setDeleteId(null);
+      await load();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : 'Не удалось удалить объявление.');
+    } finally {
+      setDeleting(false);
+    }
   };
 
-  const filtered = listings.filter(l =>
-    tab === 'active' ? l.status === 'active' : l.status === 'archived'
-  );
+  const filtered = listings.filter(listing => (tab === 'active' ? listing.status === 'active' : listing.status === 'archived'));
+  const activeCount = listings.filter(listing => listing.status === 'active').length;
+  const archivedCount = listings.filter(listing => listing.status === 'archived').length;
 
   return (
-    <div style={{ maxWidth: '800px', margin: '2rem auto', padding: '2rem' }}>
-      <h2 style={{ fontFamily: 'var(--font-display)', marginBottom: '1.5rem' }}>Мои объявления</h2>
-
-      {/* Вкладки */}
-      <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.5rem', borderBottom: '1px solid var(--border)', paddingBottom: '0' }}>
-        {(['active', 'archived'] as const).map(t => (
-          <button key={t} onClick={() => setTab(t)} style={{
-            padding: '0.6rem 1.2rem',
-            border: 'none',
-            background: 'none',
-            cursor: 'pointer',
-            fontWeight: tab === t ? 600 : 400,
-            color: tab === t ? 'var(--terracotta)' : 'var(--ink-soft)',
-            borderBottom: tab === t ? '2px solid var(--terracotta)' : '2px solid transparent',
-            fontFamily: 'var(--font-body)',
-            fontSize: '0.9rem',
-            marginBottom: '-1px',
-          }}>
-            {t === 'active' ? 'Активные' : 'Архив'}
-          </button>
-        ))}
+    <div className="container" style={{ maxWidth: 900 }}>
+      <div className="results-head">
+        <div>
+          <span className="eyebrow">Кабинет арендодателя</span>
+          <h2 style={{ marginTop: '0.35rem' }}>Мои объявления</h2>
+          <p className="results-count">{activeCount} активных · {archivedCount} в архиве</p>
+        </div>
+        <Link to="/listings/create" className="btn btn-primary btn-sm">+ Объявление</Link>
       </div>
 
-      {/* Список */}
+      <div className="tabs" role="tablist" aria-label="Статус объявлений">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'active'}
+          className={`tab${tab === 'active' ? ' is-active' : ''}`}
+          onClick={() => setTab('active')}
+        >
+          Активные ({activeCount})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'archived'}
+          className={`tab${tab === 'archived' ? ' is-active' : ''}`}
+          onClick={() => setTab('archived')}
+        >
+          Архив ({archivedCount})
+        </button>
+      </div>
+
+      {error && <div className="form-alert" role="alert" style={{ marginBottom: '1rem' }}>{error}</div>}
+
       {loading ? (
-        <p style={{ color: 'var(--ink-soft)' }}>Загрузка...</p>
+        <div className="card-grid">
+          {Array.from({ length: 3 }, (_, index) => <ListingSkeleton key={index} />)}
+        </div>
       ) : filtered.length === 0 ? (
-        /* Идея 3: пустые состояния для обеих вкладок */
         tab === 'active' ? (
           <EmptyState
-            icon="📋"
+            icon="🏠"
             title="У вас нет активных объявлений"
             text="Разместите объявление — это займёт пару минут."
             actionLabel="Разместить объявление"
@@ -92,107 +129,58 @@ export const MyListings = () => {
           />
         )
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          {filtered.map(l => (
-            <div key={l.id} style={{
-              display: 'flex',
-              gap: '1rem',
-              padding: '1rem',
-              background: 'var(--surface)',
-              border: '1px solid var(--border)',
-              borderRadius: '12px',
-              alignItems: 'center',
-            }}>
-              {/* Фото */}
-              <div style={{ width: '80px', height: '60px', borderRadius: '8px', overflow: 'hidden', flexShrink: 0, background: 'var(--pine-light)' }}>
-                {l.photos?.[0] ? (
-                  <img src={l.photos[0]} alt={l.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                ) : null}
+        <div className="stack" style={{ gap: '0.7rem' }}>
+          {filtered.map(listing => (
+            <article className="listing-row" key={listing.id}>
+              <div className="listing-row-media">
+                {listing.photos[0] ? <img src={listing.photos[0]} alt={listing.title} loading="lazy" /> : null}
               </div>
-
-              {/* Инфо */}
-              <div style={{ flex: 1 }}>
-                <Link to={`/listings/${l.id}`} style={{ fontWeight: 600, color: 'var(--ink)', textDecoration: 'none' }}>
-                  {l.title}
-                </Link>
-                <p style={{ margin: '0.25rem 0 0', color: 'var(--ink-soft)', fontSize: '0.85rem' }}>
-                  {l.district} · {l.price.toLocaleString()} ₸/мес
-                </p>
+              <div className="listing-row-body">
+                <Link to={`/listings/${listing.id}`} className="listing-row-title">{listing.title}</Link>
+                <div className="listing-row-meta">
+                  {listing.city} · {listing.district} · {roomsLabel(listing.rooms)} · {formatPrice(listing.price)}/мес
+                </div>
               </div>
-
-              {/* Кнопки */}
-              <div style={{ display: 'flex', gap: '0.5rem', flexShrink: 0 }}>
-                {tab === 'active' && (
-                  <button onClick={() => handleArchive(l.id)} style={{
-                    padding: '0.4rem 0.8rem',
-                    borderRadius: '8px',
-                    border: '1px solid var(--border)',
-                    background: 'var(--bg)',
-                    cursor: 'pointer',
-                    fontSize: '0.8rem',
-                    color: 'var(--ink)',
-                  }}>
-                    📦 Архив
+              <div className="row-actions">
+                {tab === 'active' ? (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={busyId === listing.id}
+                    onClick={() => changeStatus(listing.id, 'archive')}
+                  >
+                    В архив
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={busyId === listing.id}
+                    onClick={() => changeStatus(listing.id, 'restore')}
+                  >
+                    Восстановить
                   </button>
                 )}
-                {tab === 'archived' && (
-                  <button onClick={() => handleRestore(l.id)} style={{
-                    padding: '0.4rem 0.8rem',
-                    borderRadius: '8px',
-                    border: '1px solid var(--border)',
-                    background: 'var(--pine-light)',
-                    cursor: 'pointer',
-                    fontSize: '0.8rem',
-                    color: 'var(--pine)',
-                  }}>
-                    ♻️ Восстановить
-                  </button>
-                )}
-                <button onClick={() => setDeleteId(l.id)} style={{
-                  padding: '0.4rem 0.8rem',
-                  borderRadius: '8px',
-                  border: '1px solid #fecaca',
-                  background: '#fff5f5',
-                  cursor: 'pointer',
-                  fontSize: '0.8rem',
-                  color: '#dc2626',
-                }}>
-                  🗑 Удалить
+                <button type="button" className="btn btn-danger btn-sm" onClick={() => setDeleteId(listing.id)}>
+                  Удалить
                 </button>
               </div>
-            </div>
+            </article>
           ))}
         </div>
       )}
 
-      {/* Модальное окно удаления */}
       {deleteId && (
-        <div style={{
-          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100,
-        }}>
-          <div style={{
-            background: 'var(--surface)', borderRadius: '16px',
-            padding: '2rem', maxWidth: '400px', width: '90%', textAlign: 'center',
-          }}>
-            <h3 style={{ fontFamily: 'var(--font-display)', marginBottom: '0.75rem' }}>Удалить объявление?</h3>
-            <p style={{ color: 'var(--ink-soft)', fontSize: '0.9rem', marginBottom: '1.5rem' }}>
-              Это действие необратимо. Объявление будет удалено навсегда.
-            </p>
-            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center' }}>
-              <button onClick={() => setDeleteId(null)} style={{
-                padding: '0.65rem 1.25rem', borderRadius: '8px',
-                border: '1px solid var(--border)', background: 'var(--bg)',
-                cursor: 'pointer', fontFamily: 'var(--font-body)',
-              }}>
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Подтверждение удаления">
+          <div className="modal">
+            <h2>Удалить объявление?</h2>
+            <p>Это действие необратимо: объявление и связанные фото будут удалены навсегда.</p>
+            <div className="modal-actions">
+              <button type="button" className="btn btn-secondary" onClick={() => setDeleteId(null)} disabled={deleting}>
                 Отмена
               </button>
-              <button onClick={handleDelete} style={{
-                padding: '0.65rem 1.25rem', borderRadius: '8px',
-                border: 'none', background: '#dc2626', color: '#fff',
-                cursor: 'pointer', fontWeight: 600, fontFamily: 'var(--font-body)',
-              }}>
-                Удалить
+              <button type="button" className="btn btn-danger" onClick={handleDelete} disabled={deleting}>
+                {deleting ? 'Удаляем…' : 'Удалить'}
               </button>
             </div>
           </div>

@@ -1,70 +1,106 @@
-import { useEffect, useState } from 'react';
 import type { ListingFilters } from '../api/listings';
-
-const DISTRICTS = ['Есіл', 'Алматы', 'Бостандық', 'Медеу', 'Наурызбай', 'Турксіб', 'Жетісу', 'Алатау'];
-
-const fieldStyle: React.CSSProperties = {
-  padding: '0.65rem 0.9rem',
-  borderRadius: '10px',
-  border: '1px solid var(--border)',
-  background: 'var(--surface)',
-  fontSize: '0.88rem',
-  color: 'var(--ink)',
-};
+import { CITIES, getCityDistricts } from '../constants/cities';
+import { useCity } from '../context/CityContext';
 
 interface Props {
+  filters: ListingFilters;
   onChange: (filters: ListingFilters) => void;
-  /** Меняется на новое число — сбрасывает фильтры (кнопка «Сбросить фильтры» в пустом состоянии) */
-  resetSignal?: number;
 }
 
-export const FilterPanel = ({ onChange, resetSignal }: Props) => {
-  const [filters, setFilters] = useState<ListingFilters>({});
+const numberOrUndefined = (value: string): number | undefined => {
+  if (value.trim() === '') return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
+};
 
-  useEffect(() => {
-    if (resetSignal !== undefined) {
-      setFilters({});
-    }
-  }, [resetSignal]);
+export const FilterPanel = ({ filters, onChange }: Props) => {
+  const { cityName, setCity } = useCity();
+  const districts = getCityDistricts(cityName);
 
-  const update = (key: keyof ListingFilters, value: string | number) => {
-    const updated = { ...filters, [key]: value };
-    setFilters(updated);
-    onChange(updated);
+  const update = <K extends keyof ListingFilters>(key: K, value: ListingFilters[K]) => {
+    onChange({ ...filters, [key]: value });
   };
 
-  const valueOrEmpty = (v: string | number | undefined) => (v === undefined ? '' : String(v));
+  const handleCity = (name: string) => {
+    setCity(name);
+    onChange({ ...filters, district: undefined });
+  };
 
   return (
-    <div style={{
-      display: 'flex',
-      gap: '0.75rem',
-      flexWrap: 'wrap',
-      padding: '1.1rem',
-      background: 'var(--surface)',
-      borderRadius: '14px',
-      border: '1px solid var(--border)',
-      marginBottom: '2rem',
-    }}>
-      <select value={valueOrEmpty(filters.district)} onChange={e => update('district', e.target.value)} style={fieldStyle}>
-        <option value="">Все районы</option>
-        {DISTRICTS.map(d => <option key={d} value={d}>{d}</option>)}
-      </select>
-      <input type="number" placeholder="Цена от" value={valueOrEmpty(filters.price_min)}
-        onChange={e => update('price_min', Number(e.target.value))}
-        style={{ ...fieldStyle, width: '110px' }} />
-      <input type="number" placeholder="Цена до" value={valueOrEmpty(filters.price_max)}
-        onChange={e => update('price_max', Number(e.target.value))}
-        style={{ ...fieldStyle, width: '110px' }} />
-      <select value={valueOrEmpty(filters.rooms)} onChange={e => update('rooms', Number(e.target.value))} style={fieldStyle}>
-        <option value="">Комнат</option>
-        {[1, 2, 3, 4].map(n => <option key={n} value={n}>{n}</option>)}
-      </select>
-      <select value={filters.sort || 'newest'} onChange={e => update('sort', e.target.value)} style={fieldStyle}>
-        <option value="newest">Сначала новые</option>
-        <option value="price_asc">Цена ↑</option>
-        <option value="price_desc">Цена ↓</option>
-      </select>
+    <div className="filter-bar" role="search" aria-label="Фильтры объявлений">
+      <label className="field">
+        <span className="label">Город</span>
+        <select className="select" value={cityName} onChange={event => handleCity(event.target.value)}>
+          {CITIES.map(city => (
+            <option key={city.name} value={city.name}>{city.name}</option>
+          ))}
+        </select>
+      </label>
+
+      <label className="field">
+        <span className="label">Район</span>
+        <select
+          className="select"
+          value={filters.district ?? ''}
+          onChange={event => update('district', event.target.value || undefined)}
+        >
+          <option value="">Все районы</option>
+          {districts.map(district => (
+            <option key={district} value={district}>{district}</option>
+          ))}
+        </select>
+      </label>
+
+      <label className="field">
+        <span className="label">Цена от, ₸</span>
+        <input
+          className="input"
+          type="number"
+          min={0}
+          placeholder="100 000"
+          value={filters.price_min ?? ''}
+          onChange={event => update('price_min', numberOrUndefined(event.target.value))}
+        />
+      </label>
+
+      <label className="field">
+        <span className="label">Цена до, ₸</span>
+        <input
+          className="input"
+          type="number"
+          min={0}
+          placeholder="500 000"
+          value={filters.price_max ?? ''}
+          onChange={event => update('price_max', numberOrUndefined(event.target.value))}
+        />
+      </label>
+
+      <label className="field">
+        <span className="label">Комнат</span>
+        <select
+          className="select"
+          value={filters.rooms ?? ''}
+          onChange={event => update('rooms', event.target.value ? Number(event.target.value) : undefined)}
+        >
+          <option value="">Любое</option>
+          {[1, 2, 3, 4, 5].map(count => (
+            <option key={count} value={count}>{count}</option>
+          ))}
+        </select>
+      </label>
+
+      <label className="field">
+        <span className="label">Сортировка</span>
+        <select
+          className="select"
+          value={filters.sort ?? 'newest'}
+          onChange={event => update('sort', event.target.value)}
+        >
+          <option value="newest">Сначала новые</option>
+          <option value="price_asc">Цена: по возрастанию</option>
+          <option value="price_desc">Цена: по убыванию</option>
+        </select>
+      </label>
     </div>
   );
 };

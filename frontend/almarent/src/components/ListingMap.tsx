@@ -1,61 +1,44 @@
-import { useEffect, useRef, useState } from 'react';
+﻿import { MapContainer, Marker, TileLayer } from 'react-leaflet';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import { TILE_ATTRIBUTION, tileUrl } from '../constants/map';
 
 interface Props {
   lat: number;
   lng: number;
+  title?: string;
 }
 
-export const ListingMap = ({ lat, lng }: Props) => {
-  const mapRef = useRef<HTMLDivElement>(null);
-  const mapInstance = useRef<any>(null);
-  const [mapLoaded, setMapLoaded] = useState(false);
+const homeIcon = L.divIcon({
+  className: 'ar-pin',
+  html: '<span class="price-pin">AlmaRent</span>',
+  iconSize: [82, 26],
+  iconAnchor: [41, 13],
+});
 
-  useEffect(() => {
-    if ((window as any).mapgl) {
-      setMapLoaded(true);
-      return;
-    }
-    const script = document.createElement('script');
-    script.src = 'https://mapgl.2gis.com/api/js/v1';
-    script.onload = () => setMapLoaded(true);
-    document.head.appendChild(script);
-  }, []);
-
-  useEffect(() => {
-    if (!mapLoaded || !mapRef.current || mapInstance.current) return;
-    const MapGL = (window as any).mapgl;
-    const key = import.meta.env.VITE_2GIS_KEY;
-
-    mapInstance.current = new MapGL.Map(mapRef.current, {
-      center: [lng, lat],
-      zoom: 15,
-      key,
-    });
-
-    new MapGL.Marker(mapInstance.current, {
-      coordinates: [lng, lat],
-    });
-  }, [mapLoaded, lat, lng]);
-
+export const ListingMap = ({ lat, lng, title }: Props) => {
   return (
     <div>
-      <h3 style={{ fontSize: '1rem', marginBottom: '0.75rem' }}>На карте</h3>
-      <div ref={mapRef} style={{
-        width: '100%', height: '220px',
-        borderRadius: '12px', overflow: 'hidden',
-        border: '1px solid var(--border)',
-      }} />
-
-      {lat && lng && (
-        <a
-          href={`https://2gis.kz/almaty?m=${lng},${lat}/15`}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{ fontSize: '0.8rem', color: 'var(--terracotta)', marginTop: '0.4rem', display: 'inline-block' }}
+      <div style={{ height: 240, borderRadius: 'var(--radius-md)', overflow: 'hidden', border: '1px solid var(--line)' }}>
+        <MapContainer
+          center={[lat, lng]}
+          zoom={15}
+          scrollWheelZoom={false}
+          style={{ width: '100%', height: '100%' }}
         >
-          Открыть в 2GIS →
-        </a>
-      )}
+          <TileLayer url={tileUrl()} attribution={TILE_ATTRIBUTION} />
+          <Marker position={[lat, lng]} icon={homeIcon} title={title} />
+        </MapContainer>
+      </div>
+      <a
+        className="hint"
+        style={{ display: 'inline-block', marginTop: '0.45rem', color: 'var(--brand)' }}
+        href={`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Открыть в OpenStreetMap →
+      </a>
     </div>
   );
 };

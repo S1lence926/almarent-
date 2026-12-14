@@ -21,7 +21,7 @@ func (r *UserRepo) Create(ctx context.Context, u *models.User) (*models.User, er
 	err := r.db.QueryRowxContext(ctx,
 		`INSERT INTO users (name, email, password_hash, role)
 		 VALUES ($1, $2, $3, $4)
-		 RETURNING id, name, email, role, phone, avatar_url, created_at`,
+		 RETURNING id, name, email, role, phone, avatar_url, is_premium, created_at`,
 		u.Name, u.Email, u.PasswordHash, u.Role,
 	).StructScan(result)
 	return result, err

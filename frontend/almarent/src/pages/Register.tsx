@@ -1,20 +1,29 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { register } from '../api/auth';
 import { useAuth } from '../context/AuthContext';
 
 type Errors = { name?: string; email?: string; password?: string };
+type Role = 'tenant' | 'landlord';
 
 export const Register = () => {
-  const [form, setForm] = useState({ name: '', email: '', password: '' });
+  const [form, setForm] = useState<{ name: string; email: string; password: string; role: Role }>({
+    name: '',
+    email: '',
+    password: '',
+    role: 'tenant',
+  });
   const [errors, setErrors] = useState<Errors>({});
   const [serverError, setServerError] = useState('');
-  const { login } = useAuth();
+  const [submitting, setSubmitting] = useState(false);
+  const { login, isAuthenticated } = useAuth();
   const navigate = useNavigate();
 
-  const setField = (key: keyof typeof form, value: string) => {
-    setForm(f => ({ ...f, [key]: value }));
-    setErrors(e => ({ ...e, [key]: '' }));
+  if (isAuthenticated) return <Navigate to="/" replace />;
+
+  const setField = (key: keyof Errors, value: string) => {
+    setForm(current => ({ ...current, [key]: value }));
+    setErrors(current => ({ ...current, [key]: '' }));
   };
 
   const validate = (): Errors => {
@@ -27,68 +36,123 @@ export const Register = () => {
     return next;
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setServerError('');
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (submitting) return;
     const next = validate();
     setErrors(next);
     if (Object.keys(next).length > 0) return;
+
+    setSubmitting(true);
+    setServerError('');
     try {
-      const data = await register({ ...form, role: 'tenant' });
+      const data = await register({
+        name: form.name.trim(),
+        email: form.email.trim(),
+        password: form.password,
+        role: form.role,
+      });
       login(data.token, data.user);
-      navigate('/');
-    } catch {
-      setServerError('Ошибка регистрации. Возможно, email уже занят.');
+      navigate('/', { replace: true });
+    } catch (error) {
+      setServerError(error instanceof Error ? error.message : 'Не удалось зарегистрироваться. Возможно, email уже занят.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const inputStyle = (hasError: boolean): React.CSSProperties => ({
-    padding: '0.75rem', borderRadius: '8px',
-    border: `1px solid ${hasError ? 'var(--terracotta)' : 'var(--border)'}`,
-    fontFamily: 'var(--font-body)',
-  });
-
   return (
-    <div style={{ maxWidth: '400px', margin: '4rem auto', padding: '2rem', border: '1px solid var(--border)', borderRadius: '12px', background: 'var(--surface)' }}>
-      <h2 style={{ marginBottom: '1.5rem', fontFamily: 'var(--font-display)' }}>Регистрация</h2>
-      {serverError && <p className="form-summary" role="alert">{serverError}</p>}
-      <form onSubmit={handleSubmit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-        <div className="field-group">
-          <input
-            placeholder="Имя"
-            value={form.name}
-            aria-invalid={!!errors.name}
-            onChange={e => setField('name', e.target.value)}
-            style={inputStyle(!!errors.name)}
-          />
-          {errors.name && <span className="field-error-text" role="alert">{errors.name}</span>}
+    <div className="auth-page">
+      <section className="auth-card">
+        <span className="eyebrow">Новый аккаунт</span>
+        <h1>Регистрация</h1>
+        <p>Выберите, как вы планируете пользоваться AlmaRent — это можно изменить позже.</p>
+
+        {serverError && <div className="form-alert" role="alert" style={{ marginBottom: '1rem' }}>{serverError}</div>}
+
+        <form className="auth-form" onSubmit={handleSubmit} noValidate>
+          <div className="segmented" role="radiogroup" aria-label="Роль в сервисе">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={form.role === 'tenant'}
+              className={`segment${form.role === 'tenant' ? ' is-active' : ''}`}
+              onClick={() => setForm(current => ({ ...current, role: 'tenant' }))}
+            >
+              Ищу жильё
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={form.role === 'landlord'}
+              className={`segment${form.role === 'landlord' ? ' is-active' : ''}`}
+              onClick={() => setForm(current => ({ ...current, role: 'landlord' }))}
+            >
+              Сдаю жильё
+            </button>
+          </div>
+
+          <label className="field">
+            <span className="label">Имя</span>
+            <input
+              className="input"
+              autoComplete="name"
+              placeholder="Как к вам обращаться"
+              value={form.name}
+              aria-invalid={Boolean(errors.name)}
+              onChange={event => setField('name', event.target.value)}
+            />
+            {errors.name && <span className="field-error" role="alert">{errors.name}</span>}
+          </label>
+
+          <label className="field">
+            <span className="label">Email</span>
+            <input
+              className="input"
+              type="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={form.email}
+              aria-invalid={Boolean(errors.email)}
+              onChange={event => setField('email', event.target.value)}
+            />
+            {errors.email && <span className="field-error" role="alert">{errors.email}</span>}
+          </label>
+
+          <label className="field">
+            <span className="label">Пароль</span>
+            <input
+              className="input"
+              type="password"
+              autoComplete="new-password"
+              placeholder="Минимум 6 символов"
+              value={form.password}
+              aria-invalid={Boolean(errors.password)}
+              onChange={event => setField('password', event.target.value)}
+            />
+            {errors.password && <span className="field-error" role="alert">{errors.password}</span>}
+          </label>
+
+          <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
+            {submitting ? <><span className="spinner" /> Создаём…</> : 'Создать аккаунт'}
+          </button>
+        </form>
+
+        <p className="auth-switch">Уже есть аккаунт? <Link to="/login">Войти</Link></p>
+      </section>
+
+      <aside className="auth-aside" aria-label="Преимущества AlmaRent">
+        <span className="hero-art-badge">ALMARENT</span>
+        <div>
+          <h2>Жильё в 16 городах Казахстана</h2>
+          <p>От Алматы и Астаны до Актау и Атырау — с понятными ценами и безопасной сделкой.</p>
+          <ul className="auth-benefits">
+            <li><i>⌕</i>Фильтры по городу, району, цене и комнатам</li>
+            <li><i>♥</i>Избранное и чаты с арендодателем</li>
+            <li><i>✓</i>Фото-акты и возврат залога по правилам</li>
+          </ul>
         </div>
-        <div className="field-group">
-          <input
-            type="email"
-            placeholder="Email"
-            value={form.email}
-            aria-invalid={!!errors.email}
-            onChange={e => setField('email', e.target.value)}
-            style={inputStyle(!!errors.email)}
-          />
-          {errors.email && <span className="field-error-text" role="alert">{errors.email}</span>}
-        </div>
-        <div className="field-group">
-          <input
-            type="password"
-            placeholder="Пароль (минимум 6 символов)"
-            value={form.password}
-            aria-invalid={!!errors.password}
-            onChange={e => setField('password', e.target.value)}
-            style={inputStyle(!!errors.password)}
-          />
-          {errors.password && <span className="field-error-text" role="alert">{errors.password}</span>}
-        </div>
-        <button type="submit" style={{ padding: '0.75rem', borderRadius: '8px', background: 'var(--terracotta)', color: '#fff', border: 'none', cursor: 'pointer', fontWeight: 600 }}>
-          Зарегистрироваться
-        </button>
-      </form>
+      </aside>
     </div>
   );
 };

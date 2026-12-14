@@ -1,10 +1,12 @@
 package router
 
 import (
+	"os"
 	"strings"
 	"time"
 
 	"almarent/internal/config"
+	"almarent/internal/geocoding"
 	"almarent/internal/handlers"
 	"almarent/internal/middleware"
 	"almarent/internal/repository"
@@ -18,25 +20,10 @@ func Setup(db *sqlx.DB, rdb *redis.Client, cfg *config.Config) *gin.Engine {
 	r := gin.Default()
 
 	r.GET("/api/version", func(c *gin.Context) {
-		c.JSON(200, gin.H{"trustStay": "971f346-auto-schema"})
+		c.JSON(200, gin.H{"version": "2026.12-cities-bookings"})
 	})
 
-	r.Use(func(c *gin.Context) {
-		origin := c.Request.Header.Get("Origin")
-		if origin == "http://localhost:5173" ||
-			strings.HasSuffix(origin, ".vercel.app") ||
-			origin == "https://almarent.vercel.app" {
-			c.Writer.Header().Set("Access-Control-Allow-Origin", origin)
-		}
-		c.Writer.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		c.Writer.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-User-Id")
-		c.Writer.Header().Set("Access-Control-Allow-Credentials", "true")
-		if c.Request.Method == "OPTIONS" {
-			c.AbortWithStatus(204)
-			return
-		}
-		c.Next()
-	})
+	r.Use(corsMiddleware())
 
 	r.Static("/uploads", "./uploads")
 
@@ -48,8 +35,8 @@ func Setup(db *sqlx.DB, rdb *redis.Client, cfg *config.Config) *gin.Engine {
 	bookingRepo := repository.NewBookingRepo(db)
 
 	authHandler := handlers.NewAuthHandler(userRepo, cfg.JWTSecret)
-	listingHandler := handlers.NewListingHandler(listingRepo)
-	photoHandler := handlers.NewPhotoHandler(photoRepo)
+	listingHandler := handlers.NewListingHandler(listingRepo, geocoding.NewFromEnv())
+	photoHandler := handlers.NewPhotoHandler(photoRepo, listingRepo)
 	chatHandler := handlers.NewChatHandler(chatRepo, listingRepo)
 	favoriteHandler := handlers.NewFavoriteHandler(favoriteRepo, listingRepo)
 	bookingHandler := handlers.NewBookingHandler(bookingRepo)
@@ -67,6 +54,7 @@ func Setup(db *sqlx.DB, rdb *redis.Client, cfg *config.Config) *gin.Engine {
 		api.GET("/listings/map", listingHandler.GetForMap)
 		api.GET("/listings/:id", listingHandler.GetByID)
 		api.GET("/listings/:id/photos", photoHandler.GetByListing)
+		api.GET("/listings/:id/availability", bookingHandler.Availability)
 
 		api.GET("/listings/:id/favorite", authMW, favoriteHandler.Check)
 
@@ -102,6 +90,41 @@ func Setup(db *sqlx.DB, rdb *redis.Client, cfg *config.Config) *gin.Engine {
 		api.GET("/bookings/:id/events", authMW, bookingHandler.Events)
 	}
 
-	_ = rdb // кэш на базе Redis будет подключён позже
+	_ = rdb // Redis подключается позже: для бронирований кэш отключён осознанно
 	return r
+}
+
+func corsMiddleware() gin.HandlerFunc {
+	allowed := map[string]bool{
+		"http://localhost:5173":       true,
+		"http://127.0.0.1:5173":       true,
+		"http://localhost:4173":       true,
+		"http://127.0.0.1:4173":       true,
+		"https://almarent.vercel.app": true,
+	}
+	if raw := os.Getenv("CORS_ORIGINS"); raw != "" {
+		for _, origin := range strings.Split(raw, ",") {
+			origin = strings.TrimSpace(origin)
+			if origin != "" {
+				allowed[origin] = true
+			}
+		}
+	}
+
+	return func(c *gin.Context) {
+		origin := c.GetHeader("Origin")
+		if origin != "" && (allowed[origin] || strings.HasSuffix(origin, ".vercel.app")) {
+			c.Header("Access-Control-Allow-Origin", origin)
+			c.Header("Vary", "Origin")
+			c.Header("Access-Control-Allow-Credentials", "true")
+			c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+			c.Header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-User-Id")
+			c.Header("Access-Control-Max-Age", "86400")
+		}
+		if c.Request.Method == "OPTIONS" {
+			c.AbortWithStatus(204)
+			return
+		}
+		c.Next()
+	}
 }

@@ -2,14 +2,30 @@ const API = import.meta.env.VITE_API_URL ||
   (import.meta.env.DEV ? 'http://localhost:8080/api' : 'https://almarent-backend.onrender.com/api');
 
 export class ApiError extends Error {
-  status: number;
+  readonly status: number;
+
   constructor(status: number, message: string) {
     super(message);
+    this.name = 'ApiError';
     this.status = status;
   }
 }
 
-export async function apiFetch<T = any>(path: string, options: RequestInit = {}, token?: string | null): Promise<T> {
+interface ErrorBody {
+  error?: string;
+}
+
+const readError = (payload: unknown): string | null => {
+  if (typeof payload !== 'object' || payload === null) return null;
+  const body = payload as ErrorBody;
+  return typeof body.error === 'string' && body.error.trim() !== '' ? body.error : null;
+};
+
+export async function apiFetch<T>(
+  path: string,
+  options: RequestInit = {},
+  token?: string | null,
+): Promise<T> {
   const headers = new Headers(options.headers);
   if (options.body && typeof options.body === 'string') headers.set('Content-Type', 'application/json');
   if (token) headers.set('Authorization', `Bearer ${token}`);
@@ -18,7 +34,17 @@ export async function apiFetch<T = any>(path: string, options: RequestInit = {},
   try {
     res = await fetch(`${API}${path}`, { ...options, headers });
   } catch {
-    throw new ApiError(0, 'Сервер недоступен. Проверьте подключение.');
+    throw new ApiError(0, 'Сервер недоступен. Проверьте подключение и попробуйте снова.');
+  }
+
+  const text = await res.text();
+  let payload: unknown = null;
+  if (text) {
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      payload = null;
+    }
   }
 
   if (res.status === 401) {
@@ -31,13 +57,8 @@ export async function apiFetch<T = any>(path: string, options: RequestInit = {},
   }
 
   if (!res.ok) {
-    let message = `Ошибка ${res.status}`;
-    try {
-      const data = await res.json();
-      if (data?.error) message = data.error;
-    } catch { /* тело не JSON */ }
-    throw new ApiError(res.status, message);
+    throw new ApiError(res.status, readError(payload) ?? `Ошибка ${res.status}. Попробуйте ещё раз.`);
   }
 
-  return res.json();
+  return payload as T;
 }

@@ -1,10 +1,28 @@
 <!doctype html>
-<html lang="en">
+<html lang="ru">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>almarent</title>
+    <meta
+      name="description"
+      content="AlmaRent — аренда жилья в Казахстане: Алматы, Астана, Шымкент и другие города. Безопасная сделка, залог и цифровой фото-акт."
+    />
+    <meta name="theme-color" content="#f5f2ea" />
+    <title>AlmaRent — аренда жилья в Казахстане</title>
+    <script>
+      // Тема применяется до первой отрисовки, чтобы не было вспышки светлого экрана.
+      (function () {
+        try {
+          var saved = localStorage.getItem('almarent.theme');
+          var dark = saved === 'dark' || (saved !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+          document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+        } catch (error) {
+          document.documentElement.dataset.theme = 'light';
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

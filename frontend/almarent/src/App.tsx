@@ -1,6 +1,11 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
+import { CityProvider } from './context/CityContext';
+import { ThemeProvider } from './context/ThemeContext';
 import { Navbar } from './components/Navbar';
+import { Footer } from './components/Footer';
+import { RequireAuth } from './components/RequireAuth';
+import { ScrollToTop } from './components/ScrollToTop';
 import { Home } from './pages/Home';
 import { Login } from './pages/Login';
 import { Register } from './pages/Register';
@@ -17,27 +22,55 @@ import { BookingTrustStay } from './pages/BookingTrustStay';
 
 function App() {
   return (
-    <AuthProvider>
-      <BrowserRouter>
-        <Navbar />
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
-          <Route path="/profile" element={<Profile />} />
-          <Route path="/favorites" element={<Favorites />} />
-          <Route path="/chats" element={<Chat />} />
-          <Route path="/chats/:id" element={<ChatRoom />} />
-          <Route path="/listings/create" element={<CreateListing />} />
-          <Route path="/listings/:id" element={<ListingDetail />} />
-          <Route path="/my-listings" element={<MyListings />} />
-          <Route path="/map" element={<MapView />} />
-          <Route path="/bookings/:id" element={<BookingTrustStay />} />
-          {/* Идея 3 из шорт-листа: страница 404 вместо пустого экрана */}
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </BrowserRouter>
-    </AuthProvider>
+    <ThemeProvider>
+      <CityProvider>
+        <AuthProvider>
+          <BrowserRouter>
+            <ScrollToTop />
+            <Navbar />
+            <main>
+              <Routes>
+                <Route path="/" element={<Home />} />
+                <Route path="/login" element={<Login />} />
+                <Route path="/register" element={<Register />} />
+                <Route path="/listings/:id" element={<ListingDetail />} />
+                <Route path="/map" element={<MapView />} />
+                <Route
+                  path="/profile"
+                  element={<RequireAuth><Profile /></RequireAuth>}
+                />
+                <Route
+                  path="/favorites"
+                  element={<RequireAuth><Favorites /></RequireAuth>}
+                />
+                <Route
+                  path="/chats"
+                  element={<RequireAuth><Chat /></RequireAuth>}
+                />
+                <Route
+                  path="/chats/:id"
+                  element={<RequireAuth><ChatRoom /></RequireAuth>}
+                />
+                <Route
+                  path="/listings/create"
+                  element={<RequireAuth><CreateListing /></RequireAuth>}
+                />
+                <Route
+                  path="/my-listings"
+                  element={<RequireAuth><MyListings /></RequireAuth>}
+                />
+                <Route
+                  path="/bookings/:id"
+                  element={<RequireAuth><BookingTrustStay /></RequireAuth>}
+                />
+                <Route path="*" element={<NotFound />} />
+              </Routes>
+            </main>
+            <Footer />
+          </BrowserRouter>
+        </AuthProvider>
+      </CityProvider>
+    </ThemeProvider>
   );
 }
 
