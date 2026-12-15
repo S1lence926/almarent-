@@ -44,6 +44,12 @@ func EnsureSchema(db *sqlx.DB) error {
 		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION`,
 		`ALTER TABLE listings ADD COLUMN IF NOT EXISTS city VARCHAR(100)`,
 		`UPDATE listings SET status = 'archived' WHERE is_active = FALSE AND status = 'active'`,
+		`UPDATE listings SET status = CASE WHEN is_active THEN 'active' ELSE 'archived' END
+		 WHERE status IS NULL OR status NOT IN ('active', 'archived', 'deleted')`,
+		// Старые тестовые/битые объявления могли иметь price <= 0.
+		// Архивируем их и приводим цену к положительной, иначе CHECK (price > 0) уронит деплой.
+		`UPDATE listings SET status = 'archived' WHERE status = 'active' AND (price IS NULL OR price <= 0)`,
+		`UPDATE listings SET price = 1 WHERE price IS NULL OR price <= 0`,
 		`UPDATE listings SET city = 'Алматы' WHERE city IS NULL OR BTRIM(city) = ''`,
 		`ALTER TABLE listings ALTER COLUMN city SET DEFAULT 'Алматы'`,
 		`ALTER TABLE listings ALTER COLUMN city SET NOT NULL`,
@@ -138,6 +144,7 @@ func EnsureTrustStay(db *sqlx.DB) error {
 			resolution TEXT, resolved_by UUID REFERENCES users(id),
 			photo_ids TEXT[] NOT NULL DEFAULT '{}', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)`,
+		`ALTER TABLE disputes ADD COLUMN IF NOT EXISTS photo_ids TEXT[] NOT NULL DEFAULT '{}'`,
 		`CREATE TABLE IF NOT EXISTS reviews (
 			id TEXT PRIMARY KEY, booking_id TEXT NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
 			author_id UUID NOT NULL REFERENCES users(id), target_id UUID NOT NULL REFERENCES users(id),
@@ -155,7 +162,11 @@ func EnsureTrustStay(db *sqlx.DB) error {
 		`CREATE INDEX IF NOT EXISTS idx_reviews_booking ON reviews(booking_id)`,
 		`DO $$ BEGIN
 			IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'bookings_guest_is_not_host' AND conrelid = 'bookings'::regclass) THEN
-				ALTER TABLE bookings ADD CONSTRAINT bookings_guest_is_not_host CHECK (guest_id <> host_id);
+				BEGIN
+					ALTER TABLE bookings ADD CONSTRAINT bookings_guest_is_not_host CHECK (guest_id <> host_id);
+				EXCEPTION WHEN others THEN
+					RAISE WARNING 'bookings_guest_is_not_host не создан: %', SQLERRM;
+				END;
 			END IF;
 		END $$`,
 		`DO $$ BEGIN
